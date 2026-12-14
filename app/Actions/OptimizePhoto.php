@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Actions;
+
+use ErrorException;
+use GdImage;
+use Illuminate\Validation\ValidationException;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use RuntimeException;
+
+class OptimizePhoto
+{
+    /**
+     * @param  array{x: int, y: int, width: int, height: int}|null  $crop
+     * @param  array{int, int}  $cropAspect
+     */
+    public function __invoke(TemporaryUploadedFile $file, ?array $crop = null, array $cropAspect = [2, 1]): string
+    {
+        $path = $file->getRealPath();
+
+        try {
+            $size = getimagesize($path);
+            $exif = $this->readExif($path);
+        } catch (ErrorException) {
+            throw ValidationException::withMessages(['photo' => 'Il JPEG non è valido o è danneggiato.']);
+        }
+
+        if ($size === false || $size[2] !== IMAGETYPE_JPEG) {
+            throw ValidationException::withMessages(['photo' => 'Seleziona un JPEG valido.']);
+        }
+
+        [$width, $height] = $size;
+        $pixels = $width * $height;
+        $memoryLimit = ini_parse_quantity((string) ini_get('memory_limit'));
+        $estimatedMemory = $pixels * 16 + 64 * 1024 * 1024;
+
+        if ($pixels > 60_000_000 || ($memoryLimit > 0 && $estimatedMemory > $memoryLimit - memory_get_usage(true))) {
+            throw ValidationException::withMessages(['photo' => 'La risoluzione della foto supera le risorse disponibili sul server.']);
+        }
+
+        try {
+            $image = imagecreatefromjpeg($path);
+        } catch (ErrorException) {
+            throw ValidationException::withMessages(['photo' => 'Il JPEG non è valido o è danneggiato.']);
+        }
+
+        if ($image === false) {
+            throw ValidationException::withMessages(['photo' => 'Il JPEG non è valido o è danneggiato.']);
+        }
+
+        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+        $image = $this->orient($image, $orientation);
+        $width = imagesx($image);
+        $height = imagesy($image);
+        if ($crop !== null && (
+            $crop['x'] < 0 || $crop['y'] < 0 || $crop['width'] < 2 || $crop['height'] < 1
+            || $crop['width'] * $cropAspect[1] !== $crop['height'] * $cropAspect[0]
+            || $width < $crop['x'] + $crop['width'] || $height < $crop['y'] + $crop['height']
+        )) {
+            throw ValidationException::withMessages(['photo' => 'Seleziona un ritaglio valido all’interno della fotografia.']);
+        }
+
+        $sourceX = $crop['x'] ?? 0;
+        $sourceY = $crop['y'] ?? 0;
+        $sourceWidth = $crop['width'] ?? $width;
+        $sourceHeight = $crop['height'] ?? $height;
+        $scale = min(1, 2400 / max($sourceWidth, $sourceHeight));
+        $resized = $image;
+
+        if ($scale < 1 || $crop !== null) {
+            $newWidth = max(1, (int) round($sourceWidth * $scale));
+            $newHeight = max(1, (int) round($sourceHeight * $scale));
+            $resized = imagecreatetruecolor($newWidth, $newHeight);
+
+            if ($resized === false) {
+                throw new RuntimeException('Impossibile ridimensionare la fotografia.');
+            }
+
+            if (! imagecopyresampled($resized, $image, 0, 0, $sourceX, $sourceY, $newWidth, $newHeight, $sourceWidth, $sourceHeight)) {
+                throw new RuntimeException('Impossibile ritagliare la fotografia.');
+            }
+        }
+
+        ob_start();
+        try {
+            if (! imagejpeg($resized, null, 85)) {
+                throw new RuntimeException('Impossibile codificare la fotografia.');
+            }
+
+            $content = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        if ($content === false || $content === '') {
+            throw new RuntimeException('Impossibile leggere la fotografia ottimizzata.');
+        }
+
+        return $content;
+    }
+
+    /** @return array<string, mixed>|false */
+    private function readExif(string $path): array|false
+    {
+        set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
+            // PHP may mistake a valid XMP APP1 segment for an invalid EXIF segment.
+            if ($severity === E_WARNING && str_ends_with($message, ': Incorrect APP1 Exif Identifier Code')) {
+                return true;
+            }
+
+            if (! (error_reporting() & $severity)) {
+                return false;
+            }
+
+            throw new ErrorException($message, 0, $severity, $file, $line);
+        });
+
+        try {
+            return exif_read_data($path, 'IFD0');
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    private function orient(GdImage $image, int $orientation): GdImage
+    {
+        if (in_array($orientation, [2, 5, 7], true)) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        }
+
+        if ($orientation === 4) {
+            imageflip($image, IMG_FLIP_VERTICAL);
+        }
+
+        $angle = match ($orientation) {
+            3 => 180,
+            5, 8 => 90,
+            6, 7 => -90,
+            default => 0,
+        };
+
+        if ($angle === 0) {
+            return $image;
+        }
+
+        $rotated = imagerotate($image, $angle, 0);
+
+        if ($rotated === false) {
+            throw new RuntimeException('Impossibile orientare la fotografia.');
+        }
+
+        return $rotated;
+    }
+}

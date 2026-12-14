@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\PhotoFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+
+#[Fillable(['shooting_id', 'path', 'position'])]
+class Photo extends Model
+{
+    /** @use HasFactory<PhotoFactory> */
+    use HasFactory;
+
+    /** @return BelongsTo<Shooting, $this> */
+    public function shooting(): BelongsTo
+    {
+        return $this->belongsTo(Shooting::class);
+    }
+
+    public function deleteWithFile(): void
+    {
+        if (! Storage::disk(config('filesystems.photos_disk'))->delete($this->path)) {
+            throw new RuntimeException('Impossibile eliminare il file della fotografia.');
+        }
+
+        $this->delete();
+    }
+}
