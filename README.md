@@ -148,7 +148,7 @@ I test PHP usano `portfolio_test`, configurato in `phpunit.xml`, e gestiscono au
 
 Le credenziali dei test sono definite in `phpunit.xml` e devono corrispondere a quelle del container. Le variabili `POSTGRES_*` inizializzano il database solo quando il volume è nuovo: modificarle in seguito non cambia automaticamente le credenziali già presenti.
 
-Per eseguire anche formattazione e analisi statica PHP, come nella pipeline:
+Per eseguire anche i controlli locali di formattazione e analisi statica PHP:
 
 ```powershell
 composer ci:check
