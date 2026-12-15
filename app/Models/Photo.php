@@ -31,6 +31,22 @@ class Photo extends Model
         return substr($path, 0, -4).'-thumb.jpg';
     }
 
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'upload_incomplete' => 'boolean',
+            'upload_failed' => 'boolean',
+        ];
+    }
+
+    public function uploadMayBeInProgress(): bool
+    {
+        return $this->upload_incomplete
+            && ! $this->upload_failed
+            && $this->created_at->isAfter(now()->subMinutes(10));
+    }
+
     public function markForDeletion(): void
     {
         DB::transaction(function (): void {

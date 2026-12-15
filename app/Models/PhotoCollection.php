@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -66,6 +67,14 @@ class PhotoCollection extends Model
     {
         DB::transaction(function (): void {
             $collection = self::whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+
+            foreach ($collection->photos()->onlyTrashed()->where('upload_incomplete', true)->lockForUpdate()->get() as $photo) {
+                if ($photo->uploadMayBeInProgress()) {
+                    throw ValidationException::withMessages([
+                        'collectionDeletion' => 'Un caricamento potrebbe essere ancora in corso. Attendi prima di eliminare la raccolta.',
+                    ]);
+                }
+            }
 
             foreach ($collection->photos()->lockForUpdate()->get() as $photo) {
                 $photo->markForDeletion();

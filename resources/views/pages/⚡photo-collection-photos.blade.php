@@ -59,7 +59,14 @@ new #[Title('Fotografie')] class extends Component
     #[Computed]
     public function pendingPhotos(): Collection
     {
-        return $this->photoCollection->photos()->onlyTrashed()->orderBy('id')->get();
+        return $this->photoCollection->photos()->onlyTrashed()->where('upload_incomplete', false)->orderBy('id')->get();
+    }
+
+    /** @return Collection<int, Photo> */
+    #[Computed]
+    public function incompleteUploads(): Collection
+    {
+        return $this->photoCollection->photos()->onlyTrashed()->where('upload_incomplete', true)->orderBy('id')->get();
     }
 
     /** @return SupportCollection<int, int> */
@@ -97,24 +104,60 @@ new #[Title('Fotografie')] class extends Component
             $thumbnail = $optimizePhoto->thumbnail($content);
             $path = 'photos/'.Str::uuid().'.jpg';
             $thumbnailPath = Photo::thumbnailPath($path);
-            $disk = Storage::disk(config('filesystems.photos_disk'));
+            $diskName = config('filesystems.photos_disk');
+            if (! is_string($diskName) || $diskName === '') {
+                throw new RuntimeException('Il disco delle fotografie non è configurato.');
+            }
+            $disk = Storage::disk($diskName);
+
+            $pendingPhoto = DB::transaction(function () use ($path, $diskName): Photo {
+                $photoCollection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+                $photo = $photoCollection->photos()->create(['path' => $path, 'position' => 0]);
+                $photo->deletion_disk = $diskName;
+                $photo->upload_incomplete = true;
+                $photo->save();
+                $photo->delete();
+
+                return $photo;
+            });
 
             try {
-                if (! $disk->put($path, $content, 'private') || ! $disk->put($thumbnailPath, $thumbnail, 'private')) {
-                    throw new RuntimeException('Impossibile salvare la fotografia e la sua miniatura.');
-                }
+                DB::transaction(function () use ($pendingPhoto, $disk, $path, $thumbnailPath, $content, $thumbnail): void {
+                    $collection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+                    $photo = $collection->photos()->onlyTrashed()->where('upload_incomplete', true)->whereKey($pendingPhoto->id)->lockForUpdate()->firstOrFail();
 
-                DB::transaction(function () use ($path): void {
-                    $photoCollection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
-                    $photo = $photoCollection->photos()->create(['path' => $path, 'position' => 0]);
-                    $photo->update(['position' => $photo->id]);
+                    if (! $disk->put($path, $content, 'private') || ! $disk->put($thumbnailPath, $thumbnail, 'private')) {
+                        throw new RuntimeException('Impossibile salvare la fotografia e la sua miniatura.');
+                    }
+
+                    $photo->position = $photo->id;
+                    $photo->upload_incomplete = false;
+                    $photo->upload_failed = false;
+                    $photo->deletion_disk = null;
+                    $photo->restore();
                 });
             } catch (Throwable $exception) {
-                if (! $disk->delete([$path, $thumbnailPath])) {
-                    report(new RuntimeException('Impossibile eliminare un file fotografico dopo un errore di salvataggio.'));
+                report($exception);
+                $alreadySaved = false;
+                try {
+                    Photo::onlyTrashed()->whereKey($pendingPhoto->id)->where('upload_incomplete', true)->update(['upload_failed' => true]);
+                    $photo = Photo::withTrashed()->find($pendingPhoto->id);
+                    if ($photo !== null && $photo->trashed() && $photo->upload_incomplete) {
+                        $photo->deleteWithFile();
+                    } elseif ($photo !== null && ! $photo->trashed()) {
+                        $alreadySaved = true;
+                    }
+                } catch (Throwable $cleanupException) {
+                    report($cleanupException);
                 }
 
-                throw $exception;
+                $this->addError('photo', $alreadySaved
+                    ? 'La fotografia risulta già salvata. Verifica la raccolta prima di ricaricarla.'
+                    : 'Impossibile confermare il salvataggio. Controlla la raccolta e gli eventuali caricamenti incompleti prima di riprovare.');
+                unset($this->photos);
+                unset($this->incompleteUploads);
+
+                return;
             }
 
             unset($this->photos);
@@ -217,8 +260,41 @@ new #[Title('Fotografie')] class extends Component
 
     public function retryDelete(int $id): void
     {
-        $photo = $this->photoCollection->photos()->onlyTrashed()->findOrFail($id);
+        $photo = $this->photoCollection->photos()->onlyTrashed()->where('upload_incomplete', false)->findOrFail($id);
         $this->finishDeletion($photo);
+    }
+
+    public function cleanupUpload(int $id): void
+    {
+        $this->photoCollection->photos()->withTrashed()->findOrFail($id);
+        $this->resetErrorBag('uploadCleanup');
+
+        try {
+            DB::transaction(function () use ($id): void {
+                $collection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+                $photo = $collection->photos()->onlyTrashed()->where('upload_incomplete', true)->whereKey($id)->lockForUpdate()->first();
+                if ($photo === null) {
+                    throw ValidationException::withMessages(['uploadCleanup' => 'Il caricamento è già stato completato o rimosso. Aggiorna la pagina.']);
+                }
+
+                if ($photo->uploadMayBeInProgress()) {
+                    throw ValidationException::withMessages(['uploadCleanup' => 'Il caricamento potrebbe essere ancora in corso. Se è stato interrotto, attendi 10 minuti prima di riprovare.']);
+                }
+
+                $photo->deleteWithFile();
+            });
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->addError('uploadCleanup', 'Impossibile completare la pulizia del caricamento. Riprova.');
+            unset($this->incompleteUploads);
+
+            return;
+        }
+
+        unset($this->incompleteUploads);
+        Flux::toast(variant: 'success', text: 'Caricamento incompleto rimosso.');
     }
 
     private function finishDeletion(Photo $photo): void
@@ -290,6 +366,20 @@ new #[Title('Fotografie')] class extends Component
     <flux:text>Foto evidenziate nella home: {{ $this->featuredPhotoIds->count() }}/8. Le foto delle raccolte in bozza occupano un posto, ma non sono pubbliche.</flux:text>
     <flux:error name="featured" />
     <flux:error name="photoDeletion" />
+    <flux:error name="uploadCleanup" />
+
+    @if ($this->incompleteUploads->isNotEmpty())
+        <div class="space-y-3 rounded-xl border border-amber-300 p-4 dark:border-amber-700">
+            <flux:heading>Caricamenti incompleti</flux:heading>
+            <flux:text>Queste fotografie sono nascoste. Se un caricamento è stato interrotto, attendi 10 minuti prima della pulizia; poi seleziona nuovamente i file che vuoi caricare.</flux:text>
+            @foreach ($this->incompleteUploads as $incompleteUpload)
+                <div wire:key="incomplete-upload-{{ $incompleteUpload->id }}" class="flex flex-wrap items-center justify-between gap-2">
+                    <flux:text>Fotografia #{{ $incompleteUpload->id }}</flux:text>
+                    <flux:button size="sm" wire:click="cleanupUpload({{ $incompleteUpload->id }})" wire:loading.attr="disabled" wire:target="cleanupUpload">Completa pulizia</flux:button>
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     @if ($this->pendingPhotos->isNotEmpty())
         <div class="space-y-3 rounded-xl border border-amber-300 p-4 dark:border-amber-700">

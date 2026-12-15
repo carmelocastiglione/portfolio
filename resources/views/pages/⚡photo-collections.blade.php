@@ -297,6 +297,7 @@ new #[Title('Raccolte')] class extends Component {
             <div>
                 <flux:heading size="lg">Eliminare la raccolta?</flux:heading>
                 <flux:text class="mt-2">Stai per eliminare “{{ $deletingTitle }}” e tutte le sue fotografie. Questa operazione non può essere annullata.</flux:text>
+                <flux:error name="collectionDeletion" />
             </div>
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="ghost">Annulla</flux:button></flux:modal.close>

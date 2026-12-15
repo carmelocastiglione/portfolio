@@ -108,17 +108,112 @@ test('a failed thumbnail write removes the photo files and does not create a rec
     $photoCollection = PhotoCollection::factory()->create();
     $disk = Mockery::mock(FilesystemAdapter::class);
     $disk->shouldReceive('put')->twice()->andReturn(true, false);
-    $disk->shouldReceive('delete')->once()->with(Mockery::on(function (array $paths): bool {
-        return count($paths) === 2 && $paths[1] === Photo::thumbnailPath($paths[0]);
-    }))->andReturn(true);
+    $disk->shouldReceive('delete')->twice()->with(Mockery::type('string'))->andReturn(true);
     Storage::set('failed-photo-write', $disk);
     config(['filesystems.photos_disk' => 'failed-photo-write']);
 
-    expect(fn () => Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
+    Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
         ->set('photo', UploadedFile::fake()->image('photo.jpg'))
-        ->call('save'))->toThrow(RuntimeException::class, 'Impossibile salvare la fotografia e la sua miniatura.');
+        ->call('save')
+        ->assertHasErrors(['photo']);
 
-    expect($photoCollection->photos()->count())->toBe(0);
+    expect($photoCollection->photos()->withTrashed()->count())->toBe(0);
+});
+
+test('a failed upload keeps its files hidden until manual cleanup succeeds', function () {
+    $files = Storage::fake('local');
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create(['is_published' => true]);
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('put')->twice()->andReturnUsing(function (string $path, string $contents, string $visibility) use ($files, $collection): bool {
+        $pending = $collection->photos()->onlyTrashed()->where('upload_incomplete', true)->sole();
+        expect($pending->path)->toBe(str_replace('-thumb.jpg', '.jpg', $path))
+            ->and($pending->deletion_disk)->toBe('failed-upload-cleanup');
+
+        return str_ends_with($path, '-thumb.jpg') ? false : $files->put($path, $contents, $visibility);
+    });
+    $disk->shouldReceive('delete')->twice()->andReturn(false);
+    Storage::set('failed-upload-cleanup', $disk);
+    config(['filesystems.photos_disk' => 'failed-upload-cleanup']);
+    Exceptions::fake(RuntimeException::class);
+
+    $component = Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->set('photo', UploadedFile::fake()->image('photo.jpg'))
+        ->call('save')
+        ->assertHasErrors(['photo'])
+        ->assertSee('Caricamenti incompleti')
+        ->assertSee('Completa pulizia');
+
+    Exceptions::assertReported(RuntimeException::class);
+    $pending = $collection->photos()->onlyTrashed()->sole();
+    $this->assertSoftDeleted($pending);
+    $files->assertExists($pending->path);
+    $this->get(route('photos.show', $pending))->assertNotFound();
+    $this->get(route('portfolio.photos.show', [$collection->category, $collection, $pending]))->assertNotFound();
+
+    $component->call('cleanupUpload', $pending->id)
+        ->assertHasErrors(['uploadCleanup']);
+
+    Storage::set('failed-upload-cleanup', $files);
+    Storage::fake('different-upload-disk');
+    config(['filesystems.photos_disk' => 'different-upload-disk']);
+    $component->call('cleanupUpload', $pending->id)->assertHasNoErrors(['uploadCleanup'])->assertDontSee('Caricamenti incompleti');
+    $this->assertModelMissing($pending);
+    $files->assertMissing($pending->path);
+});
+
+test('deleting a collection also cleans up interrupted uploads', function () {
+    $files = Storage::fake('local');
+    $this->freezeTime();
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create();
+    $pending = Photo::factory()->for($collection)->create();
+    $pending->deletion_disk = 'local';
+    $pending->upload_incomplete = true;
+    $pending->save();
+    $pending->delete();
+    $files->put($pending->path, 'partial upload');
+
+    Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('cleanupUpload', $pending->id)
+        ->assertHasErrors(['uploadCleanup']);
+    $component = Livewire::test('pages::photo-collections', ['category' => $collection->category])
+        ->call('confirmDelete', $collection->id)
+        ->call('delete')
+        ->assertHasErrors(['collectionDeletion']);
+
+    $this->assertSoftDeleted($pending);
+    $files->assertExists($pending->path);
+
+    $this->travel(11)->minutes();
+    $component->call('delete')->assertHasNoErrors();
+
+    $this->assertModelMissing($collection);
+    $this->assertModelMissing($pending);
+    $files->assertMissing($pending->path);
+});
+
+test('upload cleanup is restricted to pending photos in the current collection and authenticated users', function () {
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create();
+    $other = PhotoCollection::factory()->create();
+    $pending = Photo::factory()->for($other)->create();
+    $pending->deletion_disk = 'local';
+    $pending->upload_incomplete = true;
+    $pending->save();
+    $pending->delete();
+    $ready = Photo::factory()->for($collection)->create();
+
+    Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('cleanupUpload', $pending->id)->assertNotFound();
+    Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('cleanupUpload', $ready->id)->assertHasErrors(['uploadCleanup']);
+
+    $component = Livewire::test('pages::photo-collection-photos', ['category' => $other->category, 'photoCollection' => $other]);
+    auth()->logout();
+    $component->call('cleanupUpload', $pending->id)->assertForbidden();
+    $this->assertSoftDeleted($pending);
+    $this->assertModelExists($ready);
 });
 
 test('a jpeg with XMP metadata still uses its exif orientation', function () {
