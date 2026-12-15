@@ -3,7 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Photo;
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -15,7 +15,7 @@ class PhotoSeeder extends Seeder
      */
     public function run(): void
     {
-        $shooting = Shooting::factory()->create();
+        $photoCollection = PhotoCollection::factory()->create();
         $image = imagecreatetruecolor(640, 480);
         $stream = fopen('php://temp', 'w+b');
 
@@ -24,7 +24,7 @@ class PhotoSeeder extends Seeder
         }
 
         rewind($stream);
-        $photo = Photo::factory()->for($shooting)->make(['position' => 1]);
+        $photo = Photo::factory()->for($photoCollection)->make(['position' => 1]);
         $stored = Storage::disk(config('filesystems.photos_disk'))->put($photo->path, $stream, 'private');
         fclose($stream);
 

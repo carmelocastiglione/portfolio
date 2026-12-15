@@ -23,6 +23,8 @@ return new class extends Migration
         DB::table('settings')->insert([
             ['key' => 'home.hero_image', 'value' => null, 'created_at' => $now, 'updated_at' => $now],
             ['key' => 'home.secondary_image', 'value' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['key' => 'home.logo_image', 'value' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['key' => 'about.image', 'value' => null, 'created_at' => $now, 'updated_at' => $now],
         ]);
     }
 

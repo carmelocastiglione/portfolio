@@ -17,7 +17,10 @@
 
     <nav id="site-navigation" aria-label="Navigazione principale" class="absolute inset-x-0 top-full flex flex-col items-start gap-5 bg-[#101010] px-6 py-6 text-xs font-medium tracking-[0.12em] text-white/75 uppercase sm:px-10 md:static md:flex md:flex-row md:items-center md:justify-end md:gap-x-8 md:bg-transparent md:p-0 md:text-sm md:tracking-[0.24em]">
         <a href="{{ route('home') }}" @class(['text-white underline decoration-white/60 underline-offset-8' => request()->routeIs('home'), 'transition hover:text-white' => ! request()->routeIs('home')]) @if (request()->routeIs('home')) aria-current="page" @endif>Home</a>
-        <a href="{{ route('portfolio.index') }}" @class(['text-white underline decoration-white/60 underline-offset-8' => request()->routeIs('portfolio.*', 'shootings.preview'), 'transition hover:text-white' => ! request()->routeIs('portfolio.*', 'shootings.preview')]) @if (request()->routeIs('portfolio.index')) aria-current="page" @endif>Portfolio</a>
+        @foreach ($navigationCategories as $category)
+            @php($currentCategory = request()->routeIs('categories.show') && request()->route('category')?->id === $category->id)
+            <a href="{{ route('categories.show', $category) }}" @class(['text-white underline decoration-white/60 underline-offset-8' => $currentCategory, 'transition hover:text-white' => ! $currentCategory]) @if ($currentCategory) aria-current="page" @endif>{{ $category->name }}</a>
+        @endforeach
         <a href="{{ route('aboutme') }}" @class(['text-white underline decoration-white/60 underline-offset-8' => request()->routeIs('aboutme'), 'transition hover:text-white' => ! request()->routeIs('aboutme')]) @if (request()->routeIs('aboutme')) aria-current="page" @endif>About me</a>
         @auth
             <a href="{{ route('dashboard') }}" class="transition hover:text-white">Area riservata</a>

@@ -11,8 +11,12 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('shootings', function (Blueprint $table) {
-            $table->foreignId('cover_photo_id')->nullable()->constrained('photos')->nullOnDelete();
+        Schema::create('categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name')->unique();
+            $table->string('slug')->unique();
+            $table->unsignedBigInteger('position')->default(0);
+            $table->timestamps();
         });
     }
 
@@ -21,8 +25,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('shootings', function (Blueprint $table) {
-            $table->dropConstrainedForeignId('cover_photo_id');
-        });
+        Schema::dropIfExists('categories');
     }
 };

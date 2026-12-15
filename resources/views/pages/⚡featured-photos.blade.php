@@ -18,7 +18,7 @@ new #[Title('In evidenza')] class extends Component {
     public function featuredSlots(): Collection
     {
         $slots = DB::table('home_photo_slots')->orderBy('id')->get();
-        $photos = Photo::with('shooting')->whereIn('id', $slots->pluck('photo_id')->filter())->get()->keyBy('id');
+        $photos = Photo::with('photoCollection')->whereIn('id', $slots->pluck('photo_id')->filter())->get()->keyBy('id');
 
         return $slots->each(function (object $slot) use ($photos): void {
             $slot->photo = $photos->get($slot->photo_id);
@@ -71,7 +71,7 @@ new #[Title('In evidenza')] class extends Component {
 <div class="space-y-6">
     <div>
         <flux:heading size="xl">In evidenza</flux:heading>
-        <flux:subheading>Ordina le fotografie nei posti della home o rimuovile dalla selezione. Le foto degli shooting in bozza restano nascoste finché non vengono pubblicate.</flux:subheading>
+        <flux:subheading>Ordina le fotografie nei posti della home o rimuovile dalla selezione. Le foto delle raccolte in bozza restano nascoste finché non vengono pubblicate.</flux:subheading>
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -79,14 +79,14 @@ new #[Title('In evidenza')] class extends Component {
             <div wire:key="featured-slot-{{ $slot->id }}" class="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
                 <div class="flex flex-wrap items-center gap-2">
                     <flux:heading>Posto {{ $slot->id }}</flux:heading>
-                    @if ($slot->photo && ! $slot->photo->shooting->is_published)
+                    @if ($slot->photo && ! $slot->photo->photoCollection->is_published)
                         <flux:badge size="sm" color="red">In bozza</flux:badge>
                     @endif
                 </div>
                 @if ($slot->photo)
                     <div class="relative">
-                        <img src="{{ route('photos.show', $slot->photo) }}" alt="Fotografia dello shooting {{ $slot->photo->shooting->title }}" class="aspect-[3/5] w-full rounded-lg object-cover" loading="lazy" />
-                        @unless ($slot->photo->shooting->is_published)
+                        <img src="{{ route('photos.show', $slot->photo) }}" alt="Fotografia della raccolta {{ $slot->photo->photoCollection->title }}" class="aspect-[3/5] w-full rounded-lg object-cover" loading="lazy" />
+                        @unless ($slot->photo->photoCollection->is_published)
                             <div aria-hidden="true" class="pointer-events-none absolute inset-0 rounded-lg bg-black/50"></div>
                         @endunless
                     </div>

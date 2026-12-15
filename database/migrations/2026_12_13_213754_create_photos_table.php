@@ -13,12 +13,16 @@ return new class extends Migration
     {
         Schema::create('photos', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('shooting_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('photo_collection_id')->constrained()->cascadeOnDelete();
             $table->string('path')->unique();
             $table->unsignedBigInteger('position');
             $table->timestamps();
 
-            $table->index(['shooting_id', 'position']);
+            $table->index(['photo_collection_id', 'position']);
+        });
+
+        Schema::table('photo_collections', function (Blueprint $table) {
+            $table->foreign('cover_photo_id')->references('id')->on('photos')->nullOnDelete();
         });
     }
 
@@ -27,6 +31,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('photo_collections', function (Blueprint $table) {
+            $table->dropForeign(['cover_photo_id']);
+        });
+
         Schema::dropIfExists('photos');
     }
 };

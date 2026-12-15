@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Photo;
+use App\Models\PhotoCollection;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Tests\TestCase;
 
@@ -47,4 +49,14 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+function publicPhotoCollectionUrl(PhotoCollection $photoCollection): string
+{
+    return route('portfolio.show', [$photoCollection->category, $photoCollection]);
+}
+
+function publicPhotoUrl(Photo $photo): string
+{
+    return route('portfolio.photos.show', [$photo->photoCollection->category, $photo->photoCollection, $photo]);
 }

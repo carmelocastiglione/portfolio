@@ -15,9 +15,10 @@
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
-                    <flux:sidebar.item icon="camera" :href="route('shootings.index')" :current="request()->routeIs('shootings.*')" wire:navigate>
-                        Shooting
+                    <flux:sidebar.item icon="squares-2x2" :href="route('categories.index')" :current="request()->routeIs('categories.*')" wire:navigate>
+                        Categorie
                     </flux:sidebar.item>
+                    <livewire:admin-category-navigation />
                     <flux:sidebar.item icon="star" :href="route('featured-photos.index')" :current="request()->routeIs('featured-photos.*')" wire:navigate>
                         In evidenza
                     </flux:sidebar.item>
@@ -28,6 +29,12 @@
             </flux:sidebar.nav>
 
             <flux:spacer />
+
+            <flux:sidebar.nav>
+                <flux:sidebar.item icon="arrow-left" :href="route('home')">
+                    Torna alla home
+                </flux:sidebar.item>
+            </flux:sidebar.nav>
 
             <x-desktop-user-menu class="hidden lg:block" :name="auth()->user()->name" />
         </flux:sidebar>

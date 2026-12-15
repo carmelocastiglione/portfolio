@@ -83,7 +83,7 @@ class OptimizePhoto
 
         ob_start();
         try {
-            if (! imagejpeg($resized, null, 85)) {
+            if (! imagejpeg($resized, null, 95)) {
                 throw new RuntimeException('Impossibile codificare la fotografia.');
             }
 

@@ -11,15 +11,19 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('shootings', function (Blueprint $table) {
+        Schema::create('photo_collections', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('category_id')->constrained()->restrictOnDelete();
             $table->string('title');
+            $table->string('slug');
             $table->text('description')->nullable();
-            $table->date('shooting_date')->nullable();
+            $table->date('date')->nullable();
             $table->string('location')->nullable();
             $table->boolean('is_published')->default(false);
             $table->unsignedBigInteger('position')->default(0);
+            $table->foreignId('cover_photo_id')->nullable();
             $table->timestamps();
+            $table->unique(['category_id', 'slug']);
         });
     }
 
@@ -28,6 +32,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('shootings');
+        Schema::dropIfExists('photo_collections');
     }
 };

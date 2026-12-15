@@ -10,16 +10,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
-#[Fillable(['shooting_id', 'path', 'position'])]
+#[Fillable(['photo_collection_id', 'path', 'position'])]
 class Photo extends Model
 {
     /** @use HasFactory<PhotoFactory> */
     use HasFactory;
 
-    /** @return BelongsTo<Shooting, $this> */
-    public function shooting(): BelongsTo
+    /** @return BelongsTo<PhotoCollection, $this> */
+    public function photoCollection(): BelongsTo
     {
-        return $this->belongsTo(Shooting::class);
+        return $this->belongsTo(PhotoCollection::class);
     }
 
     public function deleteWithFile(): void

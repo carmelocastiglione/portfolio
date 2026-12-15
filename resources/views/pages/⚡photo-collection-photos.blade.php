@@ -1,8 +1,9 @@
 <?php
 
 use App\Actions\OptimizePhoto;
+use App\Models\Category;
 use App\Models\Photo;
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
@@ -23,7 +24,7 @@ new #[Title('Fotografie')] class extends Component
     use WithFileUploads;
 
     #[Locked]
-    public int $shootingId;
+    public int $photoCollectionId;
 
     #[Locked]
     public ?int $deletingId = null;
@@ -35,22 +36,23 @@ new #[Title('Fotografie')] class extends Component
         abort_unless(auth()->check(), 403);
     }
 
-    public function mount(Shooting $shooting): void
+    public function mount(Category $category, PhotoCollection $photoCollection): void
     {
-        $this->shootingId = $shooting->id;
+        abort_unless($photoCollection->category_id === $category->id, 404);
+        $this->photoCollectionId = $photoCollection->id;
     }
 
     #[Computed]
-    public function shooting(): Shooting
+    public function photoCollection(): PhotoCollection
     {
-        return Shooting::findOrFail($this->shootingId);
+        return PhotoCollection::findOrFail($this->photoCollectionId);
     }
 
     /** @return Collection<int, Photo> */
     #[Computed]
     public function photos(): Collection
     {
-        return $this->shooting->photos()->orderBy('position')->orderBy('id')->get();
+        return $this->photoCollection->photos()->orderBy('position')->orderBy('id')->get();
     }
 
     /** @return SupportCollection<int, int> */
@@ -94,8 +96,8 @@ new #[Title('Fotografie')] class extends Component
 
             try {
                 DB::transaction(function () use ($path): void {
-                    $shooting = Shooting::whereKey($this->shootingId)->lockForUpdate()->firstOrFail();
-                    $photo = $shooting->photos()->create(['path' => $path, 'position' => 0]);
+                    $photoCollection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+                    $photo = $photoCollection->photos()->create(['path' => $path, 'position' => 0]);
                     $photo->update(['position' => $photo->id]);
                 });
             } catch (Throwable $exception) {
@@ -128,8 +130,8 @@ new #[Title('Fotografie')] class extends Component
         abort_unless(in_array($direction, ['up', 'down'], true), 422);
 
         DB::transaction(function () use ($id, $direction): void {
-            Shooting::whereKey($this->shootingId)->lockForUpdate()->firstOrFail();
-            $photos = Photo::where('shooting_id', $this->shootingId)->orderBy('position')->orderBy('id')->lockForUpdate()->get();
+            PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+            $photos = Photo::where('photo_collection_id', $this->photoCollectionId)->orderBy('position')->orderBy('id')->lockForUpdate()->get();
             $index = $photos->search(fn (Photo $photo): bool => $photo->id === $id);
             abort_if($index === false, 404);
             $target = $index + ($direction === 'up' ? -1 : 1);
@@ -150,21 +152,21 @@ new #[Title('Fotografie')] class extends Component
 
     public function confirmDelete(int $id): void
     {
-        $this->deletingId = $this->shooting->photos()->findOrFail($id)->id;
+        $this->deletingId = $this->photoCollection->photos()->findOrFail($id)->id;
         Flux::modal('delete-photo')->show();
     }
 
     public function toggleCover(int $id): void
     {
-        $photo = $this->shooting->photos()->findOrFail($id);
-        $this->shooting->cover_photo_id = $this->shooting->cover_photo_id === $photo->id ? null : $photo->id;
-        $this->shooting->save();
+        $photo = $this->photoCollection->photos()->findOrFail($id);
+        $this->photoCollection->cover_photo_id = $this->photoCollection->cover_photo_id === $photo->id ? null : $photo->id;
+        $this->photoCollection->save();
     }
 
     public function toggleFeatured(int $id): void
     {
         DB::transaction(function () use ($id): void {
-            $photo = Photo::where('shooting_id', $this->shootingId)->whereKey($id)->lockForUpdate()->firstOrFail();
+            $photo = Photo::where('photo_collection_id', $this->photoCollectionId)->whereKey($id)->lockForUpdate()->firstOrFail();
             $slots = DB::table('home_photo_slots')->orderBy('id')->lockForUpdate()->get();
             $selected = $slots->firstWhere('photo_id', $photo->id);
 
@@ -189,10 +191,10 @@ new #[Title('Fotografie')] class extends Component
     public function delete(): void
     {
         abort_if($this->deletingId === null, 404);
-        $this->shooting->photos()->findOrFail($this->deletingId)->deleteWithFile();
+        $this->photoCollection->photos()->findOrFail($this->deletingId)->deleteWithFile();
         $this->reset('deletingId');
         unset($this->photos);
-        unset($this->shooting);
+        unset($this->photoCollection);
         unset($this->featuredPhotoIds);
         Flux::modal('delete-photo')->close();
         Flux::toast(variant: 'success', text: 'Fotografia eliminata.');
@@ -202,10 +204,10 @@ new #[Title('Fotografie')] class extends Component
 <div class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-            <flux:heading size="xl">Fotografie: {{ $this->shooting->title }}</flux:heading>
-            <flux:subheading>Le fotografie sono pubbliche solo se lo shooting è pubblicato.</flux:subheading>
+            <flux:heading size="xl">Fotografie: {{ $this->photoCollection->title }}</flux:heading>
+            <flux:subheading>Le fotografie sono pubbliche solo se la raccolta è pubblicata.</flux:subheading>
         </div>
-        <flux:button :href="route('shootings.index')" wire:navigate>Torna agli shooting</flux:button>
+        <flux:button :href="route('photo-collections.index', $this->photoCollection->category)" wire:navigate>Torna alle raccolte</flux:button>
     </div>
 
     <div x-data="photoUploadQueue($wire)" wire:ignore wire:key="photo-upload-queue" class="space-y-3">
@@ -245,25 +247,25 @@ new #[Title('Fotografie')] class extends Component
         <flux:text class="text-amber-600 dark:text-amber-400">Il limite PHP attuale è inferiore a 50 MB. Aggiorna la configurazione del server prima di caricare file di grandi dimensioni.</flux:text>
     @endif
 
-    <flux:text>Puoi scegliere una copertina per lo shooting. Se non ne scegli una, viene usata la prima fotografia ordinata.</flux:text>
-    <flux:text>Foto evidenziate nella home: {{ $this->featuredPhotoIds->count() }}/8. Le foto degli shooting in bozza occupano un posto, ma non sono pubbliche.</flux:text>
+    <flux:text>Puoi scegliere una copertina per la raccolta. Se non ne scegli una, viene usata la prima fotografia ordinata.</flux:text>
+    <flux:text>Foto evidenziate nella home: {{ $this->featuredPhotoIds->count() }}/8. Le foto delle raccolte in bozza occupano un posto, ma non sono pubbliche.</flux:text>
     <flux:error name="featured" />
 
     @if ($this->photos->isEmpty())
-        <flux:text>Nessuna fotografia in questo shooting.</flux:text>
+        <flux:text>Nessuna fotografia in questa raccolta.</flux:text>
     @else
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             @foreach ($this->photos as $photo)
                 <div wire:key="photo-{{ $photo->id }}" class="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-                    <img src="{{ route('photos.show', $photo) }}" alt="Fotografia dello shooting {{ $this->shooting->title }}" class="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
-                    @if ($photo->id === ($this->shooting->cover_photo_id ?? $this->photos->first()?->id))
-                        <flux:badge color="blue">{{ $this->shooting->cover_photo_id === null ? 'Copertina automatica' : 'Copertina' }}</flux:badge>
+                    <img src="{{ route('photos.show', $photo) }}" alt="Fotografia della raccolta {{ $this->photoCollection->title }}" class="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
+                    @if ($photo->id === ($this->photoCollection->cover_photo_id ?? $this->photos->first()?->id))
+                        <flux:badge color="blue">{{ $this->photoCollection->cover_photo_id === null ? 'Copertina automatica' : 'Copertina' }}</flux:badge>
                     @endif
                     <div class="flex flex-wrap gap-2">
                         <flux:button size="sm" wire:click="move({{ $photo->id }}, 'up')" :disabled="$loop->first">Su</flux:button>
                         <flux:button size="sm" wire:click="move({{ $photo->id }}, 'down')" :disabled="$loop->last">Giù</flux:button>
                         <flux:button size="sm" :loading="false" wire:click="toggleCover({{ $photo->id }})" wire:loading.attr="disabled" wire:target="toggleCover">
-                            {{ $this->shooting->cover_photo_id === $photo->id ? 'Rimuovi copertina' : 'Imposta copertina' }}
+                            {{ $this->photoCollection->cover_photo_id === $photo->id ? 'Rimuovi copertina' : 'Imposta copertina' }}
                         </flux:button>
                         <flux:button size="sm" :loading="false" wire:click="toggleFeatured({{ $photo->id }})" wire:loading.attr="disabled" wire:target="toggleFeatured" :disabled="! $this->featuredPhotoIds->contains($photo->id) && $this->featuredPhotoIds->count() >= 8">
                             {{ $this->featuredPhotoIds->contains($photo->id) ? 'Rimuovi dalla home' : 'Evidenzia' }}

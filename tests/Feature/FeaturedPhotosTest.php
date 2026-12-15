@@ -1,7 +1,7 @@
 <?php
 
 use App\Models\Photo;
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -14,8 +14,8 @@ test('featured photo management requires authentication', function () {
 
 test('the page displays all slots in order including drafts and empty slots', function () {
     $this->actingAs(User::factory()->create());
-    $published = Shooting::factory()->create(['title' => 'Pubblico', 'is_published' => true]);
-    $draft = Shooting::factory()->create(['title' => 'Privato', 'is_published' => false]);
+    $published = PhotoCollection::factory()->create(['title' => 'Pubblico', 'is_published' => true]);
+    $draft = PhotoCollection::factory()->create(['title' => 'Privato', 'is_published' => false]);
     $first = Photo::factory()->for($published)->create();
     $second = Photo::factory()->for($draft)->create();
     DB::table('home_photo_slots')->where('id', 2)->update(['photo_id' => $first->id]);
@@ -31,8 +31,8 @@ test('the page displays all slots in order including drafts and empty slots', fu
 
     expect(substr_count($response->getContent(), 'Posto vuoto'))->toBe(6)
         ->and(substr_count($response->getContent(), 'In bozza'))->toBe(1);
-    $this->get(route('home'))->assertDontSee(route('portfolio.photos.show', $second));
-    $this->get(route('portfolio.photos.show', $second))->assertNotFound();
+    $this->get(route('home'))->assertDontSee(publicPhotoUrl($second));
+    $this->get(publicPhotoUrl($second))->assertNotFound();
 
     $draft->update(['is_published' => true]);
     $this->get(route('featured-photos.index'))->assertOk()->assertDontSeeText('In bozza');
@@ -40,8 +40,8 @@ test('the page displays all slots in order including drafts and empty slots', fu
 
 test('photos swap with adjacent photos or move into empty slots and the home reflects their positions', function () {
     $this->actingAs(User::factory()->create());
-    $published = Shooting::factory()->create(['is_published' => true]);
-    $draft = Shooting::factory()->create(['is_published' => false]);
+    $published = PhotoCollection::factory()->create(['is_published' => true]);
+    $draft = PhotoCollection::factory()->create(['is_published' => false]);
     $first = Photo::factory()->for($published)->create();
     $second = Photo::factory()->for($published)->create();
     $hidden = Photo::factory()->for($draft)->create();
@@ -75,8 +75,8 @@ test('photos swap with adjacent photos or move into empty slots and the home ref
 test('removing a photo frees its slot without deleting the photo or its file', function () {
     Storage::fake('local');
     $this->actingAs(User::factory()->create());
-    $shooting = Shooting::factory()->create(['is_published' => true]);
-    $photo = Photo::factory()->for($shooting)->create();
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
+    $photo = Photo::factory()->for($photoCollection)->create();
     Storage::disk('local')->put($photo->path, 'photo');
     DB::table('home_photo_slots')->where('id', 3)->update(['photo_id' => $photo->id]);
 

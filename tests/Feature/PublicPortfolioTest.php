@@ -1,23 +1,27 @@
 <?php
 
+use App\Models\Category;
 use App\Models\Photo;
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 
 test('the home links to the public portfolio', function () {
     $this->get(route('home'))->assertOk()->assertSee(route('portfolio.index'));
 });
 
-test('about me is available at its new address and the old address redirects', function () {
-    $this->get('/aboutme')
+test('about me is available at its new address and the old address is unavailable', function () {
+    expect(route('aboutme', absolute: false))->toBe('/about');
+
+    $this->get('/about')
         ->assertOk()
         ->assertSee('<title>About me | f0rex</title>', false)
         ->assertSee('Chi sono')
         ->assertSee('>About me</h1>', false);
 
-    $this->get('/about')->assertMovedPermanently()->assertRedirect('/aboutme');
+    $this->get('/aboutme')->assertNotFound();
 });
 
 test('the home arrow links to the photography locations', function () {
@@ -31,8 +35,8 @@ test('the home arrow links to the photography locations', function () {
 });
 
 test('public pages show accessible social links in the footer', function () {
-    $shooting = Shooting::factory()->create(['is_published' => true]);
-    $urls = [route('home'), route('portfolio.index'), route('aboutme'), route('portfolio.show', $shooting)];
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
+    $urls = [route('home'), route('portfolio.index'), route('aboutme'), publicPhotoCollectionUrl($photoCollection)];
 
     foreach ($urls as $url) {
         $response = $this->get($url)->assertOk();
@@ -46,7 +50,8 @@ test('public pages show accessible social links in the footer', function () {
 });
 
 test('public navigation identifies the current page', function (string $routeName, string $label) {
-    $response = $this->get(route($routeName))->assertOk();
+    $category = $routeName === 'categories.show' ? Category::factory()->create(['name' => $label]) : null;
+    $response = $this->get(route($routeName, $category))->assertOk();
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
     $currentLinks = (new DOMXPath($document))->query('//nav[@aria-label="Navigazione principale"]/a[@aria-current="page"]');
@@ -55,7 +60,7 @@ test('public navigation identifies the current page', function (string $routeNam
         ->and(trim($currentLinks->item(0)->textContent))->toBe($label);
 })->with([
     'home' => ['home', 'Home'],
-    'portfolio' => ['portfolio.index', 'Portfolio'],
+    'category' => ['categories.show', 'Ritratti'],
     'about me' => ['aboutme', 'About me'],
 ]);
 
@@ -68,17 +73,17 @@ test('the about page shows the biography and is linked from the public navigatio
         ->assertDontSee(route('about.image'));
 });
 
-test('the home uses the first published shooting with photographs without linking to shootings', function () {
-    $draft = Shooting::factory()->create(['title' => 'Bozza segreta', 'position' => 0, 'is_published' => false]);
+test('the home uses the first published photo collection with photographs without linking to photo collections', function () {
+    $draft = PhotoCollection::factory()->create(['title' => 'Bozza segreta', 'position' => 0, 'is_published' => false]);
     $draftPhoto = Photo::factory()->for($draft)->create();
-    Shooting::factory()->create(['title' => 'Shooting vuoto', 'position' => 1, 'is_published' => true]);
-    $first = Shooting::factory()->create(['title' => '<Primo shooting>', 'position' => 5, 'is_published' => true]);
+    PhotoCollection::factory()->create(['title' => 'Shooting vuoto', 'position' => 1, 'is_published' => true]);
+    $first = PhotoCollection::factory()->create(['title' => '<Primo shooting>', 'position' => 5, 'is_published' => true]);
     $laterPhoto = Photo::factory()->for($first)->create(['position' => 2]);
     $cover = Photo::factory()->for($first)->create(['position' => 1]);
     DB::table('home_photo_slots')->where('id', 1)->update(['photo_id' => $laterPhoto->id]);
-    $second = Shooting::factory()->create(['title' => 'Secondo shooting', 'position' => 3, 'is_published' => true]);
-    $third = Shooting::factory()->create(['title' => 'Terzo shooting', 'position' => 4, 'is_published' => true]);
-    $fourth = Shooting::factory()->create(['title' => 'Quarto shooting', 'position' => 2, 'is_published' => true]);
+    $second = PhotoCollection::factory()->create(['title' => 'Secondo shooting', 'position' => 3, 'is_published' => true]);
+    $third = PhotoCollection::factory()->create(['title' => 'Terzo shooting', 'position' => 4, 'is_published' => true]);
+    $fourth = PhotoCollection::factory()->create(['title' => 'Quarto shooting', 'position' => 2, 'is_published' => true]);
     Photo::factory()->for($second)->create();
     Photo::factory()->for($third)->create();
     Photo::factory()->for($fourth)->create();
@@ -87,49 +92,49 @@ test('the home uses the first published shooting with photographs without linkin
         ->assertOk()
         ->assertSee($first->title)
         ->assertDontSee($first->title, false)
-        ->assertDontSee(route('portfolio.show', $first))
-        ->assertDontSee(route('portfolio.show', $second))
-        ->assertDontSee(route('portfolio.show', $third))
-        ->assertDontSee(route('portfolio.show', $fourth))
-        ->assertSee(route('portfolio.photos.show', $cover))
-        ->assertSee(route('portfolio.photos.show', $laterPhoto))
-        ->assertDontSee(route('portfolio.photos.show', $draftPhoto))
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($first).'"', false)
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($second).'"', false)
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($third).'"', false)
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($fourth).'"', false)
+        ->assertSee(publicPhotoUrl($cover))
+        ->assertSee(publicPhotoUrl($laterPhoto))
+        ->assertDontSee(publicPhotoUrl($draftPhoto))
         ->assertDontSee($cover->path)
         ->assertDontSee('Bozza segreta')
         ->assertDontSee('Shooting vuoto')
         ->assertDontSee('Quarto shooting');
 });
 
-test('the home previews selected photographs from the featured published shooting', function () {
-    $shooting = Shooting::factory()->create(['title' => 'Storia in evidenza', 'is_published' => true]);
-    $last = Photo::factory()->for($shooting)->create(['position' => 4]);
-    $cover = Photo::factory()->for($shooting)->create(['position' => 0]);
-    $third = Photo::factory()->for($shooting)->create(['position' => 3]);
-    $first = Photo::factory()->for($shooting)->create(['position' => 1]);
-    $second = Photo::factory()->for($shooting)->create(['position' => 2]);
+test('the home previews selected photographs from the featured published photo collection', function () {
+    $photoCollection = PhotoCollection::factory()->create(['title' => 'Storia in evidenza', 'is_published' => true]);
+    $last = Photo::factory()->for($photoCollection)->create(['position' => 4]);
+    $cover = Photo::factory()->for($photoCollection)->create(['position' => 0]);
+    $third = Photo::factory()->for($photoCollection)->create(['position' => 3]);
+    $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
+    $second = Photo::factory()->for($photoCollection)->create(['position' => 2]);
     foreach ([$first, $second, $third] as $index => $photo) {
         DB::table('home_photo_slots')->where('id', $index + 1)->update(['photo_id' => $photo->id]);
     }
-    $draft = Shooting::factory()->create(['is_published' => false, 'position' => -1]);
+    $draft = PhotoCollection::factory()->create(['is_published' => false, 'position' => -1]);
     $draftPhoto = Photo::factory()->for($draft)->create();
 
     $this->get(route('home'))
         ->assertOk()
         ->assertSeeInOrder([
-            route('portfolio.photos.show', $cover),
-            route('portfolio.photos.show', $first),
-            route('portfolio.photos.show', $second),
-            route('portfolio.photos.show', $third),
+            publicPhotoUrl($cover),
+            publicPhotoUrl($first),
+            publicPhotoUrl($second),
+            publicPhotoUrl($third),
         ])
-        ->assertDontSee(route('portfolio.photos.show', $last))
-        ->assertDontSee(route('portfolio.photos.show', $draftPhoto))
+        ->assertDontSee(publicPhotoUrl($last))
+        ->assertDontSee(publicPhotoUrl($draftPhoto))
         ->assertDontSee($first->path);
 });
 
 test('the home displays selected published photos in eight portrait slots, leaving the others empty', function () {
-    $published = Shooting::factory()->create(['title' => 'Pubblico', 'is_published' => true]);
-    $other = Shooting::factory()->create(['title' => 'Altro', 'is_published' => true]);
-    $draft = Shooting::factory()->create(['title' => 'Privato', 'is_published' => false]);
+    $published = PhotoCollection::factory()->create(['title' => 'Pubblico', 'is_published' => true]);
+    $other = PhotoCollection::factory()->create(['title' => 'Altro', 'is_published' => true]);
+    $draft = PhotoCollection::factory()->create(['title' => 'Privato', 'is_published' => false]);
     $first = Photo::factory()->for($published)->create();
     $second = Photo::factory()->for($other)->create();
     $hidden = Photo::factory()->for($draft)->create();
@@ -139,31 +144,31 @@ test('the home displays selected published photos in eight portrait slots, leavi
     }
 
     $response = $this->get(route('home'))->assertOk()
-        ->assertDontSee(route('portfolio.show', $published))
-        ->assertDontSee(route('portfolio.show', $other))
-        ->assertDontSee(route('portfolio.photos.show', $hidden))
-        ->assertDontSee(route('portfolio.photos.show', $unselected));
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($published).'"', false)
+        ->assertDontSee('href="'.publicPhotoCollectionUrl($other).'"', false)
+        ->assertDontSee(publicPhotoUrl($hidden))
+        ->assertDontSee(publicPhotoUrl($unselected));
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
     $xpath = new DOMXPath($document);
     $slots = $xpath->query('//section[@aria-labelledby="portfolio-title"]//div[contains(@class, "grid")]/child::*');
     expect($slots)->toHaveCount(8)
-        ->and($slots->item(0)->getAttribute('href'))->toBe(route('portfolio.photos.show', $first))
+        ->and($slots->item(0)->getAttribute('href'))->toBe(publicPhotoUrl($first))
         ->and($slots->item(1)->getAttribute('aria-hidden'))->toBe('true')
         ->and($slots->item(2)->getAttribute('aria-hidden'))->toBe('true')
-        ->and($slots->item(5)->getAttribute('href'))->toBe(route('portfolio.photos.show', $second));
+        ->and($slots->item(5)->getAttribute('href'))->toBe(publicPhotoUrl($second));
     $images = $xpath->query('//section[@aria-labelledby="portfolio-title"]//div[contains(@class, "grid")]/a/img');
     expect($images)->toHaveCount(2)
-        ->and($images->item(0)->getAttribute('src'))->toBe(route('portfolio.photos.show', $first))
-        ->and($images->item(1)->getAttribute('src'))->toBe(route('portfolio.photos.show', $second))
+        ->and($images->item(0)->getAttribute('src'))->toBe(publicPhotoUrl($first))
+        ->and($images->item(1)->getAttribute('src'))->toBe(publicPhotoUrl($second))
         ->and($images->item(0)->getAttribute('class'))->toContain('aspect-[3/5]', 'object-cover');
 
-    $this->get(route('portfolio.photos.show', $hidden))->assertNotFound();
+    $this->get(publicPhotoUrl($hidden))->assertNotFound();
     $draft->update(['is_published' => true]);
-    $this->get(route('home'))->assertSee(route('portfolio.photos.show', $hidden));
+    $this->get(route('home'))->assertSee(publicPhotoUrl($hidden));
     $published->update(['is_published' => false]);
-    $this->get(route('home'))->assertDontSee(route('portfolio.photos.show', $first));
-    $this->get(route('portfolio.photos.show', $first))->assertNotFound();
+    $this->get(route('home'))->assertDontSee(publicPhotoUrl($first));
+    $this->get(publicPhotoUrl($first))->assertNotFound();
 });
 
 test('the home has an empty state and keeps the private area reachable', function () {
@@ -178,10 +183,10 @@ test('the home has an empty state and keeps the private area reachable', functio
         ->assertSee(route('dashboard'));
 });
 
-test('the portfolio lists only published shootings in order with their first ordered photograph', function () {
-    $later = Shooting::factory()->create(['title' => 'Secondo shooting', 'position' => 2, 'is_published' => true]);
-    $first = Shooting::factory()->create(['title' => 'Primo shooting', 'position' => 1, 'is_published' => true]);
-    $draft = Shooting::factory()->create(['title' => 'Bozza privata', 'position' => 0, 'is_published' => false]);
+test('the portfolio lists only published photo collections in order with their first ordered photograph', function () {
+    $later = PhotoCollection::factory()->create(['title' => 'Secondo shooting', 'position' => 2, 'is_published' => true]);
+    $first = PhotoCollection::factory()->create(['title' => 'Primo shooting', 'position' => 1, 'is_published' => true]);
+    $draft = PhotoCollection::factory()->create(['title' => 'Bozza privata', 'position' => 0, 'is_published' => false]);
     $laterPhoto = Photo::factory()->for($first)->create(['position' => 2]);
     $cover = Photo::factory()->for($first)->create(['position' => 1]);
     $tiedPhoto = Photo::factory()->for($first)->create(['position' => 1]);
@@ -190,62 +195,62 @@ test('the portfolio lists only published shootings in order with their first ord
     $this->get(route('portfolio.index'))
         ->assertOk()
         ->assertSeeInOrder(['Secondo shooting', 'Primo shooting'])
-        ->assertSee(route('portfolio.show', $later))
-        ->assertSee(route('portfolio.photos.show', $cover))
-        ->assertDontSee(route('portfolio.photos.show', $laterPhoto))
-        ->assertDontSee(route('portfolio.photos.show', $tiedPhoto))
+        ->assertSee(publicPhotoCollectionUrl($later))
+        ->assertSee(publicPhotoUrl($cover))
+        ->assertDontSee(publicPhotoUrl($laterPhoto))
+        ->assertDontSee(publicPhotoUrl($tiedPhoto))
         ->assertDontSee('Bozza privata')
-        ->assertDontSee(route('portfolio.photos.show', $draftPhoto))
+        ->assertDontSee(publicPhotoUrl($draftPhoto))
         ->assertDontSee($cover->path)
         ->assertSee('Nessuna fotografia');
 });
 
 test('the selected cover appears in the portfolio and home without exposing draft covers', function () {
-    $shooting = Shooting::factory()->create(['is_published' => true, 'position' => 1]);
-    $first = Photo::factory()->for($shooting)->create(['position' => 1]);
-    $cover = Photo::factory()->for($shooting)->create(['position' => 2]);
-    $shooting->cover_photo_id = $cover->id;
-    $shooting->save();
-    $draft = Shooting::factory()->create(['is_published' => false, 'position' => 0]);
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true, 'position' => 1]);
+    $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
+    $cover = Photo::factory()->for($photoCollection)->create(['position' => 2]);
+    $photoCollection->cover_photo_id = $cover->id;
+    $photoCollection->save();
+    $draft = PhotoCollection::factory()->create(['is_published' => false, 'position' => 0]);
     $draftCover = Photo::factory()->for($draft)->create();
     $draft->cover_photo_id = $draftCover->id;
     $draft->save();
 
     $home = $this->get(route('home'))->assertOk()
-        ->assertDontSee(route('portfolio.photos.show', $first))
-        ->assertDontSee(route('portfolio.photos.show', $draftCover));
-    expect(substr_count($home->getContent(), route('portfolio.photos.show', $cover)))->toBe(2);
+        ->assertDontSee(publicPhotoUrl($first))
+        ->assertDontSee(publicPhotoUrl($draftCover));
+    expect(substr_count($home->getContent(), publicPhotoUrl($cover)))->toBe(2);
     $this->get(route('portfolio.index'))->assertOk()
-        ->assertSee(route('portfolio.photos.show', $cover))
-        ->assertDontSee(route('portfolio.photos.show', $first))
-        ->assertDontSee(route('portfolio.photos.show', $draftCover));
+        ->assertSee(publicPhotoUrl($cover))
+        ->assertDontSee(publicPhotoUrl($first))
+        ->assertDontSee(publicPhotoUrl($draftCover));
 });
 
-test('configured home images take precedence over the selected shooting cover', function () {
-    $shooting = Shooting::factory()->create(['is_published' => true]);
-    $cover = Photo::factory()->for($shooting)->create();
-    $shooting->cover_photo_id = $cover->id;
-    $shooting->save();
+test('configured home images take precedence over the selected photo collection cover', function () {
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
+    $cover = Photo::factory()->for($photoCollection)->create();
+    $photoCollection->cover_photo_id = $cover->id;
+    $photoCollection->save();
     DB::table('settings')->where('key', 'home.hero_image')->update(['value' => 'hero.jpg']);
     DB::table('settings')->where('key', 'home.secondary_image')->update(['value' => 'secondary.jpg']);
 
     $this->get(route('home'))->assertOk()
         ->assertSee(route('home.image', 'hero'))
         ->assertSee(route('home.image', 'secondary'))
-        ->assertDontSee(route('portfolio.photos.show', $cover));
+        ->assertDontSee(publicPhotoUrl($cover));
 });
 
-test('the empty portfolio and a published shooting without photographs can be viewed', function () {
+test('the empty portfolio and a published photo collection without photographs can be viewed', function () {
     $this->get(route('portfolio.index'))
         ->assertOk()
-        ->assertSee('Non ci sono ancora shooting pubblicati.');
+        ->assertSee('Non ci sono ancora raccolte pubblicate.');
 
-    $shooting = Shooting::factory()->create(['is_published' => true]);
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
 
-    $this->get(route('portfolio.show', $shooting))
+    $this->get(publicPhotoCollectionUrl($photoCollection))
         ->assertOk()
-        ->assertSee($shooting->title)
-        ->assertSee('Questo shooting non contiene ancora fotografie.');
+        ->assertSee($photoCollection->title)
+        ->assertSee('Questa raccolta non contiene ancora fotografie.');
 });
 
 test('the portfolio uses the configured logo and links to the about page', function () {
@@ -262,56 +267,56 @@ test('the portfolio uses the configured logo and links to the about page', funct
     expect($logos)->toHaveCount(2);
 });
 
-test('a published shooting displays its photographs in order without revealing storage paths', function () {
-    $shooting = Shooting::factory()->create([
+test('a published photo collection displays its photographs in order without revealing storage paths', function () {
+    $photoCollection = PhotoCollection::factory()->create([
         'is_published' => true,
         'title' => '<script>alert("titolo")</script>',
         'description' => '<strong>Descrizione</strong>',
     ]);
-    $last = Photo::factory()->for($shooting)->create(['position' => 2]);
-    $first = Photo::factory()->for($shooting)->create(['position' => 1]);
-    $tied = Photo::factory()->for($shooting)->create(['position' => 1]);
+    $last = Photo::factory()->for($photoCollection)->create(['position' => 2]);
+    $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
+    $tied = Photo::factory()->for($photoCollection)->create(['position' => 1]);
 
-    $this->get(route('portfolio.show', $shooting))
+    $this->get(publicPhotoCollectionUrl($photoCollection))
         ->assertOk()
-        ->assertSee($shooting->title)
-        ->assertSee($shooting->description)
-        ->assertDontSee($shooting->title, false)
-        ->assertDontSee($shooting->description, false)
+        ->assertSee($photoCollection->title)
+        ->assertSee($photoCollection->description)
+        ->assertDontSee($photoCollection->title, false)
+        ->assertDontSee($photoCollection->description, false)
         ->assertSeeInOrder([
-            route('portfolio.photos.show', $first),
-            route('portfolio.photos.show', $tied),
-            route('portfolio.photos.show', $last),
+            publicPhotoUrl($first),
+            publicPhotoUrl($tied),
+            publicPhotoUrl($last),
         ])
         ->assertDontSee($first->path);
 });
 
-test('shooting photos open in a gallery containing only that shooting', function () {
-    $shooting = Shooting::factory()->create(['is_published' => true]);
-    $first = Photo::factory()->for($shooting)->create(['position' => 1]);
-    $second = Photo::factory()->for($shooting)->create(['position' => 2]);
+test('photo collection photos open in a gallery containing only that photo collection', function () {
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
+    $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
+    $second = Photo::factory()->for($photoCollection)->create(['position' => 2]);
     $other = Photo::factory()->create();
 
-    $response = $this->get(route('portfolio.show', $shooting))->assertOk()
-        ->assertDontSee(route('portfolio.photos.show', $other));
+    $response = $this->get(publicPhotoCollectionUrl($photoCollection))->assertOk()
+        ->assertDontSee(publicPhotoUrl($other));
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
     $xpath = new DOMXPath($document);
     $links = $xpath->query('//*[@data-photo-gallery]//a[@data-gallery-item]');
 
     expect($links)->toHaveCount(2)
-        ->and($links->item(0)->getAttribute('href'))->toBe(route('portfolio.photos.show', $first))
-        ->and($links->item(1)->getAttribute('href'))->toBe(route('portfolio.photos.show', $second))
+        ->and($links->item(0)->getAttribute('href'))->toBe(publicPhotoUrl($first))
+        ->and($links->item(1)->getAttribute('href'))->toBe(publicPhotoUrl($second))
         ->and($xpath->query('//*[@data-photo-gallery]/dialog[@data-gallery-dialog]'))->toHaveCount(1);
 });
 
-test('a published shooting uses the configured logo and links to the portfolio', function () {
+test('a published photo collection uses the configured logo and links to the portfolio', function () {
     DB::table('settings')->where('key', 'home.logo_image')->update(['value' => 'home/logo.png']);
-    $shooting = Shooting::factory()->create(['is_published' => true]);
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
 
-    $response = $this->get(route('portfolio.show', $shooting))
+    $response = $this->get(publicPhotoCollectionUrl($photoCollection))
         ->assertOk()
-        ->assertSee(route('portfolio.index'))
+        ->assertSee(route('categories.show', $photoCollection->category))
         ->assertSee(route('aboutme'));
 
     $document = new DOMDocument;
@@ -321,36 +326,36 @@ test('a published shooting uses the configured logo and links to the portfolio',
     expect($logos)->toHaveCount(2);
 });
 
-test('draft shootings and their public image URLs return 404 even for authenticated users', function () {
-    $shooting = Shooting::factory()->create(['is_published' => false]);
-    $photo = Photo::factory()->for($shooting)->create();
+test('draft photo collections and their public image URLs return 404 even for authenticated users', function () {
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => false]);
+    $photo = Photo::factory()->for($photoCollection)->create();
 
-    $this->get(route('portfolio.show', $shooting))->assertNotFound();
-    $this->get(route('portfolio.photos.show', $photo))->assertNotFound();
+    $this->get(publicPhotoCollectionUrl($photoCollection))->assertNotFound();
+    $this->get(publicPhotoUrl($photo))->assertNotFound();
 
     $this->actingAs(User::factory()->create());
 
-    $this->get(route('portfolio.show', $shooting))->assertNotFound();
-    $this->get(route('portfolio.photos.show', $photo))->assertNotFound();
+    $this->get(publicPhotoCollectionUrl($photoCollection))->assertNotFound();
+    $this->get(publicPhotoUrl($photo))->assertNotFound();
 });
 
 test('publishing exposes the photograph and returning to draft immediately revokes the public URL', function () {
     Storage::fake('portfolio-public-tests');
     config(['filesystems.photos_disk' => 'portfolio-public-tests']);
-    $shooting = Shooting::factory()->create(['is_published' => true]);
-    $photo = Photo::factory()->for($shooting)->create();
+    $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
+    $photo = Photo::factory()->for($photoCollection)->create();
     Storage::disk('portfolio-public-tests')->put($photo->path, 'jpeg content');
 
-    $this->get(route('portfolio.photos.show', $photo))
+    $this->get(publicPhotoUrl($photo))
         ->assertOk()
         ->assertHeader('Content-Type', 'image/jpeg')
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertStreamedContent('jpeg content');
 
-    $shooting->update(['is_published' => false]);
+    $photoCollection->update(['is_published' => false]);
 
-    $this->get(route('portfolio.show', $shooting))->assertNotFound();
-    $this->get(route('portfolio.photos.show', $photo))->assertNotFound();
+    $this->get(publicPhotoCollectionUrl($photoCollection))->assertNotFound();
+    $this->get(publicPhotoUrl($photo))->assertNotFound();
     $this->get(route('photos.show', $photo))->assertRedirect(route('login'));
     $this->actingAs(User::factory()->create())
         ->get(route('photos.show', $photo))
@@ -358,7 +363,60 @@ test('publishing exposes the photograph and returning to draft immediately revok
         ->assertStreamedContent('jpeg content');
 });
 
-test('missing public shootings and photographs return 404', function () {
-    $this->get(route('portfolio.show', 999999))->assertNotFound();
-    $this->get(route('portfolio.photos.show', 999999))->assertNotFound();
+test('missing public photo collections and photographs return 404', function () {
+    $category = Category::factory()->create();
+    $photoCollection = PhotoCollection::factory()->for($category)->create(['is_published' => true]);
+    $this->get(route('portfolio.show', [$category, 'missing']))->assertNotFound();
+    $this->get(route('portfolio.photos.show', [$category, $photoCollection, 999999]))->assertNotFound();
+});
+
+test('public urls use nested slugs and reject mismatched parents', function () {
+    Storage::fake('portfolio-public-tests');
+    config(['filesystems.photos_disk' => 'portfolio-public-tests']);
+    $category = Category::factory()->create(['slug' => 'shooting']);
+    $otherCategory = Category::factory()->create(['slug' => 'reportage']);
+    $collection = PhotoCollection::factory()->for($category)->create(['slug' => 'ritratti', 'is_published' => true]);
+    $otherCollection = PhotoCollection::factory()->for($category)->create(['slug' => 'altro', 'is_published' => true]);
+    $photo = Photo::factory()->for($collection)->create();
+    Storage::disk('portfolio-public-tests')->put($photo->path, 'jpeg content');
+
+    expect(route('categories.show', $category, false))->toBe('/categories/shooting');
+    expect(route('portfolio.show', [$category, $collection], false))->toBe('/categories/shooting/ritratti');
+    expect(route('portfolio.photos.show', [$category, $collection, $photo], false))->toBe('/categories/shooting/ritratti/photo/'.$photo->id);
+
+    $this->get(route('portfolio.show', [$category, $collection]))->assertOk();
+    $this->get(route('portfolio.photos.show', [$category, $collection, $photo]))->assertOk()->assertStreamedContent('jpeg content');
+    $this->get(route('portfolio.show', [$otherCategory, $collection]))->assertNotFound();
+    $this->get(route('portfolio.photos.show', [$otherCategory, $collection, $photo]))->assertNotFound();
+    $this->get(route('portfolio.photos.show', [$category, $otherCollection, $photo]))->assertNotFound();
+});
+
+test('editing slugs updates public collection and photo links without redirects', function () {
+    Storage::fake('portfolio-public-tests');
+    config(['filesystems.photos_disk' => 'portfolio-public-tests']);
+    $this->actingAs(User::factory()->create());
+    $category = Category::factory()->create(['slug' => 'categoria']);
+    $collection = PhotoCollection::factory()->for($category)->create(['slug' => 'raccolta', 'is_published' => true]);
+    $photo = Photo::factory()->for($collection)->create();
+    Storage::disk('portfolio-public-tests')->put($photo->path, 'jpeg content');
+
+    Livewire::test('pages::categories')
+        ->call('edit', $category->id)
+        ->set('slug', 'nuova-categoria')
+        ->call('save')
+        ->assertHasNoErrors();
+    $this->get('/categories/categoria/raccolta')->assertNotFound();
+    $this->get('/categories/categoria/raccolta/photo/'.$photo->id)->assertNotFound();
+    $this->get('/categories/nuova-categoria/raccolta')->assertOk();
+    $this->get('/categories/nuova-categoria/raccolta/photo/'.$photo->id)->assertOk()->assertStreamedContent('jpeg content');
+
+    Livewire::test('pages::photo-collections', ['category' => $category->refresh()])
+        ->call('edit', $collection->id)
+        ->set('slug', 'nuova-raccolta')
+        ->call('save')
+        ->assertHasNoErrors();
+    $this->get('/categories/nuova-categoria/raccolta')->assertNotFound();
+    $this->get('/categories/nuova-categoria/raccolta/photo/'.$photo->id)->assertNotFound();
+    $this->get('/categories/nuova-categoria/nuova-raccolta')->assertOk();
+    $this->get('/categories/nuova-categoria/nuova-raccolta/photo/'.$photo->id)->assertOk()->assertStreamedContent('jpeg content');
 });

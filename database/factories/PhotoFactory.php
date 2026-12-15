@@ -3,7 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Photo;
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -19,7 +19,7 @@ class PhotoFactory extends Factory
     public function definition(): array
     {
         return [
-            'shooting_id' => Shooting::factory(),
+            'photo_collection_id' => PhotoCollection::factory(),
             'path' => 'photos/'.fake()->uuid().'.jpg',
             'position' => 0,
         ];

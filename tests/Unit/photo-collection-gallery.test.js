@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeShootingGallery } from '../../resources/js/shooting-gallery.js';
+import { initializePhotoCollectionGallery } from '../../resources/js/photo-collection-gallery.js';
 
 function imageFixture(width, height, complete) {
     const attributes = new Set();
@@ -28,7 +28,10 @@ test('cached photos use two columns only when wider than they are tall', () => {
     const portrait = imageFixture(1000, 1500, true);
     const square = imageFixture(1000, 1000, true);
 
-    initializeShootingGallery({ querySelectorAll: () => [landscape.image, portrait.image, square.image] });
+    initializePhotoCollectionGallery({ querySelectorAll: (selector) => {
+        assert.equal(selector, '[data-photo-collection-photo]');
+        return [landscape.image, portrait.image, square.image];
+    } });
 
     assert.equal(landscape.attributes.has('data-landscape'), true);
     assert.equal(portrait.attributes.has('data-landscape'), false);
@@ -38,7 +41,7 @@ test('cached photos use two columns only when wider than they are tall', () => {
 test('orientation is updated when lazy-loaded photos finish loading', () => {
     const photo = imageFixture(0, 0, false);
 
-    initializeShootingGallery({ querySelectorAll: () => [photo.image] });
+    initializePhotoCollectionGallery({ querySelectorAll: () => [photo.image] });
     assert.equal(photo.attributes.has('data-landscape'), false);
 
     photo.image.naturalWidth = 1500;

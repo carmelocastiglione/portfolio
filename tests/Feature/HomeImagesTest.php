@@ -7,15 +7,15 @@ use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 test('site images have a separate authenticated page in the main navigation', function () {
-    $this->get('/home-images')->assertRedirect(route('login'));
-    $this->get('/settings/home-images')->assertRedirect(route('login'));
+    $this->get('/admin/home-images')->assertRedirect(route('login'));
+    $this->get('/admin/settings/home-images')->assertRedirect(route('login'));
 
     $this->actingAs(User::factory()->create());
-    $page = $this->get('/home-images')->assertOk()->assertSeeText('Immagini sito');
-    $this->get('/settings/home-images')->assertRedirect('/home-images');
+    $page = $this->get('/admin/home-images')->assertOk()->assertSeeText('Immagini sito');
+    $this->get('/admin/settings/home-images')->assertRedirect('/admin/home-images');
 
     $response = $this->get(route('profile.edit'))->assertOk()
-        ->assertSeeInOrder(['Shooting', 'In evidenza', 'Immagini sito'])
+        ->assertSeeInOrder(['Categorie', 'In evidenza', 'Immagini sito'])
         ->assertDontSee('https://github.com/laravel/livewire-starter-kit')
         ->assertDontSee('https://laravel.com/docs/starter-kits#livewire');
 

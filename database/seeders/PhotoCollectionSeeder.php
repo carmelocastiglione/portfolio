@@ -2,16 +2,16 @@
 
 namespace Database\Seeders;
 
-use App\Models\Shooting;
+use App\Models\PhotoCollection;
 use Illuminate\Database\Seeder;
 
-class ShootingSeeder extends Seeder
+class PhotoCollectionSeeder extends Seeder
 {
     /**
      * Run the database seeds.
      */
     public function run(): void
     {
-        Shooting::factory()->count(3)->create();
+        PhotoCollection::factory()->count(3)->create();
     }
 }
