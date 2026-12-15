@@ -59,6 +59,13 @@ new #[Title('Raccolte')] class extends Component {
         return $this->category->photoCollections()->ordered()->get();
     }
 
+    /** @return Collection<int, PhotoCollection> */
+    #[Computed]
+    public function pendingPhotoCollections(): Collection
+    {
+        return $this->category->photoCollections()->onlyTrashed()->orderBy('id')->get();
+    }
+
     public function create(): void
     {
         $this->reset('title', 'slug', 'slugManuallyEdited', 'description', 'photoCollectionDate', 'location', 'editingId');
@@ -123,7 +130,7 @@ new #[Title('Raccolte')] class extends Component {
     public function updatedTitle(string $value): void
     {
         if ($this->editingId === null && ! $this->slugManuallyEdited) {
-            $this->slug = (new GenerateUniqueSlug)($value, PhotoCollection::where('category_id', $this->categoryId));
+            $this->slug = (new GenerateUniqueSlug)($value, PhotoCollection::withTrashed()->where('category_id', $this->categoryId));
         }
     }
 
@@ -172,33 +179,35 @@ new #[Title('Raccolte')] class extends Component {
     public function delete(): void
     {
         abort_if($this->deletingId === null, 404);
-        $deleted = false;
-
-        for ($attempt = 0; $attempt < 3 && ! $deleted; $attempt++) {
-            $photoCollection = $this->category->photoCollections()->findOrFail($this->deletingId);
-
-            foreach ($photoCollection->photos as $photo) {
-                $photo->deleteWithFile();
-            }
-
-            $deleted = DB::transaction(function () use ($photoCollection): bool {
-                $photoCollection = $this->category->photoCollections()->whereKey($photoCollection->id)->lockForUpdate()->firstOrFail();
-
-                if ($photoCollection->photos()->exists()) {
-                    return false;
-                }
-
-                $photoCollection->delete();
-
-                return true;
-            });
-        }
-
-        if (! $deleted) {
-            throw new \RuntimeException('Impossibile eliminare la raccolta perché sono state aggiunte altre fotografie.');
-        }
+        $photoCollection = $this->category->photoCollections()->findOrFail($this->deletingId);
+        $photoCollection->markForDeletion();
         $this->reset('deletingId', 'deletingTitle');
+        unset($this->photoCollections);
         Flux::modal('delete-photo-collection')->close();
+        $this->finishDeletion($photoCollection);
+    }
+
+    public function retryDelete(int $id): void
+    {
+        $photoCollection = $this->category->photoCollections()->onlyTrashed()->findOrFail($id);
+        $this->finishDeletion($photoCollection);
+    }
+
+    private function finishDeletion(PhotoCollection $photoCollection): void
+    {
+        $this->resetErrorBag('collectionDeletion');
+
+        try {
+            $photoCollection->deleteWithPhotos();
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->addError('collectionDeletion', 'Impossibile completare l’eliminazione della raccolta. Riprova dalla sezione sottostante.');
+            unset($this->pendingPhotoCollections);
+
+            return;
+        }
+
+        unset($this->pendingPhotoCollections);
         Flux::toast(variant: 'success', text: 'Raccolta eliminata.');
     }
 }; ?>
@@ -211,6 +220,21 @@ new #[Title('Raccolte')] class extends Component {
         </div>
         <flux:button variant="primary" wire:click="create">Nuova raccolta</flux:button>
     </div>
+
+    <flux:error name="collectionDeletion" />
+
+    @if ($this->pendingPhotoCollections->isNotEmpty())
+        <div class="space-y-3 rounded-xl border border-amber-300 p-4 dark:border-amber-700">
+            <flux:heading>Eliminazioni in sospeso</flux:heading>
+            <flux:text>Queste raccolte e le loro fotografie sono nascoste. Riprova per completare l’eliminazione dei file.</flux:text>
+            @foreach ($this->pendingPhotoCollections as $pendingPhotoCollection)
+                <div wire:key="pending-collection-{{ $pendingPhotoCollection->id }}" class="flex flex-wrap items-center justify-between gap-2">
+                    <flux:text>{{ $pendingPhotoCollection->title }}</flux:text>
+                    <flux:button size="sm" wire:click="retryDelete({{ $pendingPhotoCollection->id }})" wire:loading.attr="disabled" wire:target="retryDelete">Riprova</flux:button>
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     @if ($this->photoCollections->isEmpty())
         <div class="rounded-xl border border-dashed border-zinc-300 p-8 text-center dark:border-zinc-700">

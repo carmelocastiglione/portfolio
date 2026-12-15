@@ -6,6 +6,8 @@ use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -438,4 +440,147 @@ test('deleting a photo collection also deletes its photo files', function () {
     $this->assertModelMissing($photo);
     Storage::disk('local')->assertMissing($photo->path);
     expect(DB::table('home_photo_slots')->whereNotNull('photo_id')->count())->toBe(0);
+});
+
+test('a partially deleted photo is hidden and can be retried on its original disk', function () {
+    $files = Storage::fake('local');
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create(['is_published' => true]);
+    $photo = Photo::factory()->for($collection)->create();
+    $thumbnail = Photo::thumbnailPath($photo->path);
+    $files->put($photo->path, 'photo');
+    $files->put($thumbnail, 'thumbnail');
+    $collection->cover_photo_id = $photo->id;
+    $collection->save();
+    DB::table('home_photo_slots')->where('id', 1)->update(['photo_id' => $photo->id]);
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('delete')->once()->with($photo->path)->andReturnUsing(fn (string $path): bool => $files->delete($path));
+    $disk->shouldReceive('delete')->once()->with($thumbnail)->andReturn(false);
+    Storage::set('failed-photo-delete', $disk);
+    config(['filesystems.photos_disk' => 'failed-photo-delete']);
+    Exceptions::fake(RuntimeException::class);
+
+    $component = Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('confirmDelete', $photo->id)
+        ->call('delete')
+        ->assertHasErrors(['photoDeletion'])
+        ->assertSee('Impossibile completare l’eliminazione della fotografia.')
+        ->assertSee('Eliminazioni in sospeso')
+        ->assertSee('Riprova');
+
+    Exceptions::assertReported(RuntimeException::class);
+    $this->assertSoftDeleted($photo);
+    $files->assertMissing($photo->path);
+    $files->assertExists($thumbnail);
+    expect($collection->fresh()->cover_photo_id)->toBeNull();
+    $this->assertDatabaseMissing('home_photo_slots', ['photo_id' => $photo->id]);
+    $this->get(route('photos.show', $photo))->assertNotFound();
+    $this->get(route('portfolio.photos.show', [$collection->category, $collection, $photo]))->assertNotFound();
+    $this->get(route('portfolio.photos.thumbnail', [$collection->category, $collection, $photo]))->assertNotFound();
+
+    Storage::set('failed-photo-delete', $files);
+    Storage::fake('different-photo-disk');
+    config(['filesystems.photos_disk' => 'different-photo-disk']);
+    $component->call('retryDelete', $photo->id)->assertHasNoErrors()->assertDontSee('Eliminazioni in sospeso');
+
+    $this->assertModelMissing($photo);
+    $files->assertMissing($thumbnail);
+});
+
+test('a collection deletion preserves all pending photos until retry succeeds', function () {
+    $files = Storage::fake('local');
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create(['is_published' => true, 'slug' => 'ritratto']);
+    $pending = Photo::factory()->for($collection)->create();
+    $active = Photo::factory()->for($collection)->create();
+    foreach ([$pending, $active] as $photo) {
+        $files->put($photo->path, 'photo');
+        $files->put(Photo::thumbnailPath($photo->path), 'thumbnail');
+    }
+
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('delete')->once()->with($pending->path)->andReturnUsing(fn (string $path): bool => $files->delete($path));
+    $disk->shouldReceive('delete')->once()->with(Photo::thumbnailPath($pending->path))->andThrow(new RuntimeException('Storage unavailable'));
+    Storage::set('failed-collection-delete', $disk);
+    config(['filesystems.photos_disk' => 'failed-collection-delete']);
+    $pending->markForDeletion();
+    Exceptions::fake(RuntimeException::class);
+
+    $component = Livewire::test('pages::photo-collections', ['category' => $collection->category])
+        ->call('confirmDelete', $collection->id)
+        ->call('delete')
+        ->assertHasErrors(['collectionDeletion'])
+        ->assertSee('Impossibile completare l’eliminazione della raccolta.')
+        ->assertSee('Eliminazioni in sospeso')
+        ->assertSee('Riprova');
+
+    Exceptions::assertReported(RuntimeException::class);
+    $this->assertSoftDeleted($collection);
+    $this->assertSoftDeleted($pending);
+    $this->assertSoftDeleted($active);
+    $files->assertMissing($pending->path);
+    $files->assertExists([Photo::thumbnailPath($pending->path), $active->path]);
+    $this->get(route('portfolio.show', [$collection->category, $collection]))->assertNotFound();
+    $this->get(route('photo-collections.photos', [$collection->category, $collection]))->assertNotFound();
+    Livewire::test('pages::categories')->call('confirmDelete', $collection->category_id)->call('delete')->assertHasErrors(['category']);
+    Livewire::test('pages::photo-collections', ['category' => $collection->category])
+        ->set('title', 'Ritratto')
+        ->assertSet('slug', 'ritratto-2')
+        ->set('slug', 'ritratto')
+        ->call('save')
+        ->assertHasErrors(['slug' => 'unique']);
+
+    Storage::set('failed-collection-delete', $files);
+    $component->call('retryDelete', $collection->id)->assertHasNoErrors()->assertDontSee('Eliminazioni in sospeso');
+
+    $this->assertModelMissing($collection);
+    $this->assertModelMissing($pending);
+    $this->assertModelMissing($active);
+    $files->assertMissing([Photo::thumbnailPath($pending->path), $active->path, Photo::thumbnailPath($active->path)]);
+});
+
+test('a database failure after deleting files leaves the photo available for retry', function () {
+    $files = Storage::fake('local');
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create();
+    $photo = Photo::factory()->for($collection)->create();
+    $files->put($photo->path, 'photo');
+    $files->put(Photo::thumbnailPath($photo->path), 'thumbnail');
+    Event::listen('eloquent.forceDeleting: '.Photo::class, fn () => throw new RuntimeException('Database failure'));
+    Exceptions::fake(RuntimeException::class);
+
+    $component = Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('confirmDelete', $photo->id)
+        ->call('delete')
+        ->assertHasErrors(['photoDeletion']);
+
+    Exceptions::assertReported(RuntimeException::class);
+    $this->assertSoftDeleted($photo);
+    $files->assertMissing([$photo->path, Photo::thumbnailPath($photo->path)]);
+
+    Event::forget('eloquent.forceDeleting: '.Photo::class);
+    $component->call('retryDelete', $photo->id)->assertHasNoErrors();
+    $this->assertModelMissing($photo);
+});
+
+test('retrying deletion respects the current collection and authentication', function () {
+    $this->actingAs(User::factory()->create());
+    $collection = PhotoCollection::factory()->create();
+    $other = PhotoCollection::factory()->create();
+    $photo = Photo::factory()->for($other)->create();
+    $photo->markForDeletion();
+    $other->markForDeletion();
+
+    Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection])
+        ->call('retryDelete', $photo->id)->assertNotFound();
+    Livewire::test('pages::photo-collections', ['category' => $collection->category])
+        ->call('retryDelete', $other->id)->assertNotFound();
+
+    $photos = Livewire::test('pages::photo-collection-photos', ['category' => $collection->category, 'photoCollection' => $collection]);
+    $collections = Livewire::test('pages::photo-collections', ['category' => $collection->category]);
+    auth()->logout();
+    $photos->call('retryDelete', $photo->id)->assertForbidden();
+    $collections->call('retryDelete', $other->id)->assertForbidden();
+    $this->assertSoftDeleted($photo);
+    $this->assertSoftDeleted($other);
 });

@@ -129,7 +129,7 @@ new #[Title('Categorie')] class extends Component {
         abort_if($this->deletingId === null, 404);
         DB::transaction(function (): void {
             $category = Category::whereKey($this->deletingId)->lockForUpdate()->firstOrFail();
-            if ($category->photoCollections()->exists()) {
+            if ($category->photoCollections()->withTrashed()->exists()) {
                 throw ValidationException::withMessages(['category' => 'Non puoi eliminare una categoria che contiene raccolte.']);
             }
             $category->delete();

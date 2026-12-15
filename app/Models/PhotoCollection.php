@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * @property int|null $cover_photo_id
@@ -20,6 +23,8 @@ class PhotoCollection extends Model
 {
     /** @use HasFactory<PhotoCollectionFactory> */
     use HasFactory;
+
+    use SoftDeletes;
 
     /** @return BelongsTo<Category, $this> */
     public function category(): BelongsTo
@@ -55,6 +60,35 @@ class PhotoCollection extends Model
     public function photos(): HasMany
     {
         return $this->hasMany(Photo::class);
+    }
+
+    public function markForDeletion(): void
+    {
+        DB::transaction(function (): void {
+            $collection = self::whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+
+            foreach ($collection->photos()->lockForUpdate()->get() as $photo) {
+                $photo->markForDeletion();
+            }
+
+            $collection->delete();
+        });
+    }
+
+    public function deleteWithPhotos(): void
+    {
+        DB::transaction(function (): void {
+            $collection = self::onlyTrashed()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+            if ($collection->photos()->exists()) {
+                throw new RuntimeException('La raccolta contiene fotografie non ancora nascoste.');
+            }
+
+            foreach ($collection->photos()->onlyTrashed()->lockForUpdate()->get() as $photo) {
+                $photo->deleteWithFile();
+            }
+
+            $collection->forceDelete();
+        });
     }
 
     /**

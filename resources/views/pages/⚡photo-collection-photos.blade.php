@@ -55,6 +55,13 @@ new #[Title('Fotografie')] class extends Component
         return $this->photoCollection->photos()->orderBy('position')->orderBy('id')->get();
     }
 
+    /** @return Collection<int, Photo> */
+    #[Computed]
+    public function pendingPhotos(): Collection
+    {
+        return $this->photoCollection->photos()->onlyTrashed()->orderBy('id')->get();
+    }
+
     /** @return SupportCollection<int, int> */
     #[Computed]
     public function featuredPhotoIds(): SupportCollection
@@ -160,9 +167,14 @@ new #[Title('Fotografie')] class extends Component
 
     public function toggleCover(int $id): void
     {
-        $photo = $this->photoCollection->photos()->findOrFail($id);
-        $this->photoCollection->cover_photo_id = $this->photoCollection->cover_photo_id === $photo->id ? null : $photo->id;
-        $this->photoCollection->save();
+        DB::transaction(function () use ($id): void {
+            $collection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
+            $photo = $collection->photos()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $collection->cover_photo_id = $collection->cover_photo_id === $photo->id ? null : $photo->id;
+            $collection->save();
+        });
+
+        unset($this->photoCollection);
     }
 
     public function toggleFeatured(int $id): void
@@ -193,12 +205,37 @@ new #[Title('Fotografie')] class extends Component
     public function delete(): void
     {
         abort_if($this->deletingId === null, 404);
-        $this->photoCollection->photos()->findOrFail($this->deletingId)->deleteWithFile();
+        $photo = $this->photoCollection->photos()->findOrFail($this->deletingId);
+        $photo->markForDeletion();
         $this->reset('deletingId');
         unset($this->photos);
         unset($this->photoCollection);
         unset($this->featuredPhotoIds);
         Flux::modal('delete-photo')->close();
+        $this->finishDeletion($photo);
+    }
+
+    public function retryDelete(int $id): void
+    {
+        $photo = $this->photoCollection->photos()->onlyTrashed()->findOrFail($id);
+        $this->finishDeletion($photo);
+    }
+
+    private function finishDeletion(Photo $photo): void
+    {
+        $this->resetErrorBag('photoDeletion');
+
+        try {
+            $photo->deleteWithFile();
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->addError('photoDeletion', 'Impossibile completare l’eliminazione della fotografia. Riprova dalla sezione sottostante.');
+            unset($this->pendingPhotos);
+
+            return;
+        }
+
+        unset($this->pendingPhotos);
         Flux::toast(variant: 'success', text: 'Fotografia eliminata.');
     }
 }; ?>
@@ -252,6 +289,20 @@ new #[Title('Fotografie')] class extends Component
     <flux:text>Puoi scegliere una copertina per la raccolta. Se non ne scegli una, viene usata la prima fotografia ordinata.</flux:text>
     <flux:text>Foto evidenziate nella home: {{ $this->featuredPhotoIds->count() }}/8. Le foto delle raccolte in bozza occupano un posto, ma non sono pubbliche.</flux:text>
     <flux:error name="featured" />
+    <flux:error name="photoDeletion" />
+
+    @if ($this->pendingPhotos->isNotEmpty())
+        <div class="space-y-3 rounded-xl border border-amber-300 p-4 dark:border-amber-700">
+            <flux:heading>Eliminazioni in sospeso</flux:heading>
+            <flux:text>Queste fotografie sono nascoste. Riprova per completare l’eliminazione dei file.</flux:text>
+            @foreach ($this->pendingPhotos as $pendingPhoto)
+                <div wire:key="pending-photo-{{ $pendingPhoto->id }}" class="flex flex-wrap items-center justify-between gap-2">
+                    <flux:text>Fotografia #{{ $pendingPhoto->id }}</flux:text>
+                    <flux:button size="sm" wire:click="retryDelete({{ $pendingPhoto->id }})" wire:loading.attr="disabled" wire:target="retryDelete">Riprova</flux:button>
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     @if ($this->photos->isEmpty())
         <flux:text>Nessuna fotografia in questa raccolta.</flux:text>

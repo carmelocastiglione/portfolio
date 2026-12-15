@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -15,6 +17,8 @@ class Photo extends Model
 {
     /** @use HasFactory<PhotoFactory> */
     use HasFactory;
+
+    use SoftDeletes;
 
     /** @return BelongsTo<PhotoCollection, $this> */
     public function photoCollection(): BelongsTo
@@ -27,12 +31,46 @@ class Photo extends Model
         return substr($path, 0, -4).'-thumb.jpg';
     }
 
+    public function markForDeletion(): void
+    {
+        DB::transaction(function (): void {
+            $collection = PhotoCollection::whereKey($this->photo_collection_id)->lockForUpdate()->firstOrFail();
+            $photo = self::whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+
+            DB::table('home_photo_slots')->where('photo_id', $photo->id)->update(['photo_id' => null, 'updated_at' => now()]);
+            if ($collection->cover_photo_id === $photo->id) {
+                $collection->cover_photo_id = null;
+                $collection->save();
+            }
+
+            $disk = config('filesystems.photos_disk');
+            if (! is_string($disk) || $disk === '') {
+                throw new RuntimeException('Il disco delle fotografie non è configurato.');
+            }
+
+            $photo->deletion_disk = $disk;
+            $photo->save();
+            $photo->delete();
+        });
+    }
+
     public function deleteWithFile(): void
     {
-        if (! Storage::disk(config('filesystems.photos_disk'))->delete([$this->path, self::thumbnailPath($this->path)])) {
-            throw new RuntimeException('Impossibile eliminare il file della fotografia.');
-        }
+        DB::transaction(function (): void {
+            $photo = self::onlyTrashed()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+            if (! is_string($photo->deletion_disk) || $photo->deletion_disk === '') {
+                throw new RuntimeException('Il disco della fotografia da eliminare non è disponibile.');
+            }
 
-        $this->delete();
+            $disk = Storage::disk($photo->deletion_disk);
+
+            foreach ([$photo->path, self::thumbnailPath($photo->path)] as $path) {
+                if (! $disk->delete($path)) {
+                    throw new RuntimeException("Impossibile eliminare il file {$path} dal disco {$photo->deletion_disk}.");
+                }
+            }
+
+            $photo->forceDelete();
+        });
     }
 }
