@@ -159,8 +159,8 @@ test('the home displays selected published photos in eight portrait slots, leavi
         ->and($slots->item(5)->getAttribute('href'))->toBe(publicPhotoUrl($second));
     $images = $xpath->query('//section[@aria-labelledby="portfolio-title"]//div[contains(@class, "grid")]/a/img');
     expect($images)->toHaveCount(2)
-        ->and($images->item(0)->getAttribute('src'))->toBe(publicPhotoUrl($first))
-        ->and($images->item(1)->getAttribute('src'))->toBe(publicPhotoUrl($second))
+        ->and($images->item(0)->getAttribute('src'))->toBe(route('portfolio.photos.thumbnail', [$published->category, $published, $first]))
+        ->and($images->item(1)->getAttribute('src'))->toBe(route('portfolio.photos.thumbnail', [$other->category, $other, $second]))
         ->and($images->item(0)->getAttribute('class'))->toContain('aspect-[3/5]', 'object-cover');
 
     $this->get(publicPhotoUrl($hidden))->assertNotFound();
@@ -220,10 +220,18 @@ test('the selected cover appears in the portfolio and home without exposing draf
         ->assertDontSee(publicPhotoUrl($first))
         ->assertDontSee(publicPhotoUrl($draftCover));
     expect(substr_count($home->getContent(), publicPhotoUrl($cover)))->toBe(2);
-    $this->get(route('portfolio.index'))->assertOk()
+    $document = new DOMDocument;
+    $document->loadHTML($home->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+    expect($xpath->query('//section[@aria-labelledby="home-title"]//img')->item(0)->getAttribute('src'))->toBe(publicPhotoUrl($cover))
+        ->and($xpath->query('//section[@id="sguardo"]//img')->item(0)->getAttribute('src'))->toBe(route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $cover]));
+    $portfolio = $this->get(route('portfolio.index'))->assertOk()
         ->assertSee(publicPhotoUrl($cover))
         ->assertDontSee(publicPhotoUrl($first))
         ->assertDontSee(publicPhotoUrl($draftCover));
+    $document->loadHTML($portfolio->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    expect((new DOMXPath($document))->query('//article//img')->item(0)->getAttribute('src'))
+        ->toBe(route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $cover]));
 });
 
 test('configured home images take precedence over the selected photo collection cover', function () {
@@ -262,7 +270,8 @@ test('the portfolio uses the configured logo and links to the about page', funct
 
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
-    $logos = (new DOMXPath($document))->query('//header//img[@src="'.route('home.image', 'logo').'"] | //footer//img[@src="'.route('home.image', 'logo').'"]');
+    $logoUrl = route('home.image', ['slot' => 'logo', 'v' => md5('home/logo.png')]);
+    $logos = (new DOMXPath($document))->query('//header//img[@src="'.$logoUrl.'"] | //footer//img[@src="'.$logoUrl.'"]');
 
     expect($logos)->toHaveCount(2);
 });
@@ -307,6 +316,7 @@ test('photo collection photos open in a gallery containing only that photo colle
     expect($links)->toHaveCount(2)
         ->and($links->item(0)->getAttribute('href'))->toBe(publicPhotoUrl($first))
         ->and($links->item(1)->getAttribute('href'))->toBe(publicPhotoUrl($second))
+        ->and($links->item(0)->getElementsByTagName('img')->item(0)->getAttribute('src'))->toBe(route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $first]))
         ->and($xpath->query('//*[@data-photo-gallery]/dialog[@data-gallery-dialog]'))->toHaveCount(1);
 });
 
@@ -321,7 +331,8 @@ test('a published photo collection uses the configured logo and links to the por
 
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
-    $logos = (new DOMXPath($document))->query('//header//img[@src="'.route('home.image', 'logo').'"] | //footer//img[@src="'.route('home.image', 'logo').'"]');
+    $logoUrl = route('home.image', ['slot' => 'logo', 'v' => md5('home/logo.png')]);
+    $logos = (new DOMXPath($document))->query('//header//img[@src="'.$logoUrl.'"] | //footer//img[@src="'.$logoUrl.'"]');
 
     expect($logos)->toHaveCount(2);
 });
@@ -332,6 +343,7 @@ test('draft photo collections and their public image URLs return 404 even for au
 
     $this->get(publicPhotoCollectionUrl($photoCollection))->assertNotFound();
     $this->get(publicPhotoUrl($photo))->assertNotFound();
+    $this->get(route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $photo]))->assertNotFound();
 
     $this->actingAs(User::factory()->create());
 
@@ -345,17 +357,29 @@ test('publishing exposes the photograph and returning to draft immediately revok
     $photoCollection = PhotoCollection::factory()->create(['is_published' => true]);
     $photo = Photo::factory()->for($photoCollection)->create();
     Storage::disk('portfolio-public-tests')->put($photo->path, 'jpeg content');
+    Storage::disk('portfolio-public-tests')->put(Photo::thumbnailPath($photo->path), 'thumbnail content');
+    $thumbnailUrl = route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $photo]);
 
     $this->get(publicPhotoUrl($photo))
         ->assertOk()
         ->assertHeader('Content-Type', 'image/jpeg')
-        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertHeader('Cache-Control', 'max-age=86400, private')
         ->assertStreamedContent('jpeg content');
+    $this->get($thumbnailUrl)->assertOk()
+        ->assertHeader('Cache-Control', 'max-age=86400, private')
+        ->assertStreamedContent('thumbnail content');
+    $this->get(route('photos.thumbnail', $photo))->assertRedirect(route('login'));
+    $this->actingAs(User::factory()->create())
+        ->get(route('photos.thumbnail', $photo))
+        ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+        ->assertStreamedContent('thumbnail content');
+    auth()->logout();
 
     $photoCollection->update(['is_published' => false]);
 
     $this->get(publicPhotoCollectionUrl($photoCollection))->assertNotFound();
     $this->get(publicPhotoUrl($photo))->assertNotFound();
+    $this->get($thumbnailUrl)->assertNotFound();
     $this->get(route('photos.show', $photo))->assertRedirect(route('login'));
     $this->actingAs(User::factory()->create())
         ->get(route('photos.show', $photo))
@@ -389,6 +413,8 @@ test('public urls use nested slugs and reject mismatched parents', function () {
     $this->get(route('portfolio.show', [$otherCategory, $collection]))->assertNotFound();
     $this->get(route('portfolio.photos.show', [$otherCategory, $collection, $photo]))->assertNotFound();
     $this->get(route('portfolio.photos.show', [$category, $otherCollection, $photo]))->assertNotFound();
+    $this->get(route('portfolio.photos.thumbnail', [$otherCategory, $collection, $photo]))->assertNotFound();
+    $this->get(route('portfolio.photos.thumbnail', [$category, $otherCollection, $photo]))->assertNotFound();
 });
 
 test('editing slugs updates public collection and photo links without redirects', function () {

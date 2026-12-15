@@ -85,7 +85,7 @@ new #[Title('In evidenza')] class extends Component {
                 </div>
                 @if ($slot->photo)
                     <div class="relative">
-                        <img src="{{ route('photos.show', $slot->photo) }}" alt="Fotografia della raccolta {{ $slot->photo->photoCollection->title }}" class="aspect-[3/5] w-full rounded-lg object-cover" loading="lazy" />
+                        <img src="{{ route('photos.thumbnail', $slot->photo) }}" alt="Fotografia della raccolta {{ $slot->photo->photoCollection->title }}" class="aspect-[3/5] w-full rounded-lg object-cover" loading="lazy" />
                         @unless ($slot->photo->photoCollection->is_published)
                             <div aria-hidden="true" class="pointer-events-none absolute inset-0 rounded-lg bg-black/50"></div>
                         @endunless

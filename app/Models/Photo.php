@@ -22,9 +22,14 @@ class Photo extends Model
         return $this->belongsTo(PhotoCollection::class);
     }
 
+    public static function thumbnailPath(string $path): string
+    {
+        return substr($path, 0, -4).'-thumb.jpg';
+    }
+
     public function deleteWithFile(): void
     {
-        if (! Storage::disk(config('filesystems.photos_disk'))->delete($this->path)) {
+        if (! Storage::disk(config('filesystems.photos_disk'))->delete([$this->path, self::thumbnailPath($this->path)])) {
             throw new RuntimeException('Impossibile eliminare il file della fotografia.');
         }
 

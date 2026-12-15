@@ -57,7 +57,7 @@ class SiteController extends Controller
 
         return Storage::disk(config('filesystems.photos_disk'))->response(
             $path,
-            headers: ['Cache-Control' => 'private, no-store', 'Content-Type' => $contentType],
+            headers: ['Cache-Control' => 'private, max-age=86400', 'Content-Type' => $contentType],
         );
     }
 }

@@ -30,9 +30,10 @@
             <div class="-mx-1.5 grid grid-flow-row-dense grid-cols-2 lg:-mx-2 lg:grid-cols-4">
                 @forelse ($photos as $photo)
                     @php($photoUrl = $isPreview ? route('photos.show', $photo) : route('portfolio.photos.show', [$photoCollection->category, $photoCollection, $photo]))
+                    @php($thumbnailUrl = $isPreview ? route('photos.thumbnail', $photo) : route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $photo]))
                     <a href="{{ $photoUrl }}" data-gallery-item class="aspect-[2/3] p-1.5 data-[landscape]:col-span-2 data-[landscape]:aspect-[4/3] lg:p-2">
                         <img
-                            src="{{ $photoUrl }}"
+                            src="{{ $thumbnailUrl }}"
                             alt="Fotografia {{ $loop->iteration }}: {{ $photoCollection->title }}"
                             loading="lazy"
                             data-photo-collection-photo

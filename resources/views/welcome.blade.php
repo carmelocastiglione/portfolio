@@ -7,7 +7,7 @@
 
     <section aria-labelledby="home-title" class="relative flex min-h-[620px] items-center overflow-hidden bg-[#101010] sm:min-h-[690px] lg:min-h-[760px]">
         @if ($homeImages->get('home.hero_image'))
-            <img src="{{ route('home.image', 'hero') }}" alt="" fetchpriority="high" class="absolute inset-0 h-full w-full object-cover object-center">
+            <img src="{{ route('home.image', ['slot' => 'hero', 'v' => md5($homeImages->get('home.hero_image'))]) }}" alt="" fetchpriority="high" class="absolute inset-0 h-full w-full object-cover object-center">
         @elseif ($featured)
             <img src="{{ route('portfolio.photos.show', [$featured->category, $featured, $featured->cover_photo_id ?? $featured->fallback_cover_photo_id]) }}" alt="" fetchpriority="high" class="absolute inset-0 h-full w-full object-cover object-center">
         @endif
@@ -44,9 +44,9 @@
                 </a>
             </div>
             @if ($homeImages->get('home.secondary_image'))
-                <img src="{{ route('home.image', 'secondary') }}" alt="Fotografia di presentazione" loading="lazy" class="aspect-[2/1] w-full object-cover">
+                <img src="{{ route('home.image', ['slot' => 'secondary', 'v' => md5($homeImages->get('home.secondary_image'))]) }}" alt="Fotografia di presentazione" loading="lazy" class="aspect-[2/1] w-full object-cover">
             @elseif ($featured)
-                <img src="{{ route('portfolio.photos.show', [$featured->category, $featured, $featured->cover_photo_id ?? $featured->fallback_cover_photo_id]) }}" alt="Fotografia della raccolta {{ $featured->title }}" loading="lazy" class="aspect-[2/1] w-full object-cover">
+                <img src="{{ route('portfolio.photos.thumbnail', [$featured->category, $featured, $featured->cover_photo_id ?? $featured->fallback_cover_photo_id]) }}" alt="Fotografia della raccolta {{ $featured->title }}" loading="lazy" class="aspect-[2/1] w-full object-cover">
             @else
                 <div class="flex aspect-[2/1] items-center justify-center bg-[#161616] p-6 text-center text-sm text-white/50">Le fotografie arriveranno presto.</div>
             @endif
@@ -62,7 +62,7 @@
                     @foreach (range(1, 8) as $slot)
                         @if ($photo = $featuredPhotos->get($slot))
                             <a href="{{ route('portfolio.photos.show', [$photo->photoCollection->category, $photo->photoCollection, $photo]) }}" data-gallery-item aria-label="Apri fotografia della raccolta {{ $photo->photoCollection->title }}" class="group overflow-hidden bg-[#161616]">
-                                <img src="{{ route('portfolio.photos.show', [$photo->photoCollection->category, $photo->photoCollection, $photo]) }}" alt="" loading="lazy" class="aspect-[3/5] w-full object-cover transition duration-500 group-hover:scale-105">
+                                <img src="{{ route('portfolio.photos.thumbnail', [$photo->photoCollection->category, $photo->photoCollection, $photo]) }}" alt="" loading="lazy" class="aspect-[3/5] w-full object-cover transition duration-500 group-hover:scale-105">
                             </a>
                         @else
                             <div aria-hidden="true" class="aspect-[3/5] bg-[#161616]"></div>

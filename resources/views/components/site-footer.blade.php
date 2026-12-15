@@ -3,7 +3,7 @@
 <footer class="mx-6 flex items-center justify-between gap-4 border-t border-white/10 py-9 sm:mx-10 lg:mx-16">
     <a href="{{ route('home') }}" class="text-xl font-light text-white/80">
         @if ($homeImages->get('home.logo_image'))
-            <img src="{{ route('home.image', 'logo') }}" alt="f0rex" class="h-12 w-auto max-w-36 object-contain object-left">
+            <img src="{{ route('home.image', ['slot' => 'logo', 'v' => md5($homeImages->get('home.logo_image'))]) }}" alt="f0rex" class="h-12 w-auto max-w-36 object-contain object-left">
         @else
             f0rex_
         @endif

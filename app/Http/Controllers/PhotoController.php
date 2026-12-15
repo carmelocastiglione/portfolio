@@ -12,16 +12,33 @@ class PhotoController extends Controller
 {
     public function show(Photo $photo): StreamedResponse
     {
-        return Storage::disk(config('filesystems.photos_disk'))->response(
-            $photo->path,
-            headers: ['Cache-Control' => 'private, no-store', 'Content-Type' => 'image/jpeg'],
-        );
+        return $this->image($photo->path, 'private, no-store');
+    }
+
+    public function showThumbnail(Photo $photo): StreamedResponse
+    {
+        return $this->image(Photo::thumbnailPath($photo->path), 'private, no-store');
     }
 
     public function showPublished(Category $category, PhotoCollection $photoCollection, Photo $photo): StreamedResponse
     {
         abort_unless($photoCollection->is_published, 404);
 
-        return $this->show($photo);
+        return $this->image($photo->path, 'private, max-age=86400');
+    }
+
+    public function showPublishedThumbnail(Category $category, PhotoCollection $photoCollection, Photo $photo): StreamedResponse
+    {
+        abort_unless($photoCollection->is_published, 404);
+
+        return $this->image(Photo::thumbnailPath($photo->path), 'private, max-age=86400');
+    }
+
+    private function image(string $path, string $cacheControl): StreamedResponse
+    {
+        return Storage::disk(config('filesystems.photos_disk'))->response(
+            $path,
+            headers: ['Cache-Control' => $cacheControl, 'Content-Type' => 'image/jpeg'],
+        );
     }
 }

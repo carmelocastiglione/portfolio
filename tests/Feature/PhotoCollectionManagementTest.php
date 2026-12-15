@@ -388,6 +388,7 @@ test('authenticated users can privately preview a photo collection and its galle
     $links = $xpath->query('//*[@data-photo-gallery]//a[@data-gallery-item]');
     expect($links)->toHaveCount(2)
         ->and($links->item(0)->getAttribute('href'))->toBe(route('photos.show', $first))
+        ->and($links->item(0)->getElementsByTagName('img')->item(0)->getAttribute('src'))->toBe(route('photos.thumbnail', $first))
         ->and($xpath->query('//*[@data-photo-gallery]/dialog[@data-gallery-dialog]'))->toHaveCount(1)
         ->and($photoCollection->refresh()->is_published)->toBe($published);
 

@@ -87,21 +87,23 @@ new #[Title('Fotografie')] class extends Component
             ]);
 
             $content = $optimizePhoto($file);
+            $thumbnail = $optimizePhoto->thumbnail($content);
             $path = 'photos/'.Str::uuid().'.jpg';
+            $thumbnailPath = Photo::thumbnailPath($path);
             $disk = Storage::disk(config('filesystems.photos_disk'));
 
-            if (! $disk->put($path, $content, 'private')) {
-                throw new RuntimeException('Impossibile salvare la fotografia.');
-            }
-
             try {
+                if (! $disk->put($path, $content, 'private') || ! $disk->put($thumbnailPath, $thumbnail, 'private')) {
+                    throw new RuntimeException('Impossibile salvare la fotografia e la sua miniatura.');
+                }
+
                 DB::transaction(function () use ($path): void {
                     $photoCollection = PhotoCollection::whereKey($this->photoCollectionId)->lockForUpdate()->firstOrFail();
                     $photo = $photoCollection->photos()->create(['path' => $path, 'position' => 0]);
                     $photo->update(['position' => $photo->id]);
                 });
             } catch (Throwable $exception) {
-                if (! $disk->delete($path)) {
+                if (! $disk->delete([$path, $thumbnailPath])) {
                     report(new RuntimeException('Impossibile eliminare un file fotografico dopo un errore di salvataggio.'));
                 }
 
@@ -257,7 +259,7 @@ new #[Title('Fotografie')] class extends Component
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             @foreach ($this->photos as $photo)
                 <div wire:key="photo-{{ $photo->id }}" class="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-                    <img src="{{ route('photos.show', $photo) }}" alt="Fotografia della raccolta {{ $this->photoCollection->title }}" class="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
+                    <img src="{{ route('photos.thumbnail', $photo) }}" alt="Fotografia della raccolta {{ $this->photoCollection->title }}" class="aspect-[4/3] w-full rounded-lg object-cover" loading="lazy" />
                     @if ($photo->id === ($this->photoCollection->cover_photo_id ?? $this->photos->first()?->id))
                         <flux:badge color="blue">{{ $this->photoCollection->cover_photo_id === null ? 'Copertina automatica' : 'Copertina' }}</flux:badge>
                     @endif

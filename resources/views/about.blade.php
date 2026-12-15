@@ -10,7 +10,7 @@
 
         <div class="mt-12 grid items-center gap-10 md:grid-cols-2 lg:gap-20">
             @if ($homeImages->get('about.image'))
-                <img src="{{ route('about.image') }}" alt="Fotografia della pagina About me" class="aspect-[2/3] w-full max-w-lg rounded-2xl object-cover">
+                <img src="{{ route('about.image', ['v' => md5($homeImages->get('about.image'))]) }}" alt="Fotografia della pagina About me" class="aspect-[2/3] w-full max-w-lg rounded-2xl object-cover">
             @else
                 <div class="flex aspect-[2/3] w-full max-w-lg items-center justify-center rounded-2xl bg-[#161616] p-6 text-center text-sm text-white/50">Fotografia in arrivo.</div>
             @endif

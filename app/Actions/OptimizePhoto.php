@@ -81,9 +81,41 @@ class OptimizePhoto
             }
         }
 
+        return $this->encode($resized, 95);
+    }
+
+    public function thumbnail(string $content): string
+    {
+        $image = imagecreatefromstring($content);
+        if ($image === false) {
+            throw new RuntimeException('Impossibile leggere la fotografia ottimizzata.');
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $scale = min(1, 1200 / max($width, $height));
+
+        if ($scale < 1) {
+            $newWidth = max(1, (int) round($width * $scale));
+            $newHeight = max(1, (int) round($height * $scale));
+            $resized = imagecreatetruecolor($newWidth, $newHeight);
+
+            if ($resized === false) {
+                throw new RuntimeException('Impossibile ridimensionare la miniatura.');
+            }
+
+            imagecopyresampled($resized, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
+            $image = $resized;
+        }
+
+        return $this->encode($image, 85);
+    }
+
+    private function encode(GdImage $image, int $quality): string
+    {
         ob_start();
         try {
-            if (! imagejpeg($resized, null, 95)) {
+            if (! imagejpeg($image, null, $quality)) {
                 throw new RuntimeException('Impossibile codificare la fotografia.');
             }
 

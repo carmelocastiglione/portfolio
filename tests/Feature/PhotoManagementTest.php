@@ -3,6 +3,7 @@
 use App\Models\Photo;
 use App\Models\PhotoCollection;
 use App\Models\User;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -56,8 +57,13 @@ test('a jpeg is oriented, resized and saved without metadata', function () {
     Storage::disk('local')->assertExists($photo->path);
     $stored = Storage::disk('local')->get($photo->path);
     $size = getimagesizefromstring($stored);
+    $thumbnailPath = str_replace('.jpg', '-thumb.jpg', $photo->path);
+    $thumbnail = Storage::disk('local')->get($thumbnailPath);
+    $thumbnailSize = getimagesizefromstring($thumbnail);
 
     expect([$size[0], $size[1]])->toBe([800, 2400]);
+    expect([$thumbnailSize[0], $thumbnailSize[1]])->toBe([400, 1200]);
+    expect($thumbnail)->not->toContain("Exif\0\0");
     expect($stored)->not->toContain("Exif\0\0");
     Storage::disk('tmp-for-tests')->assertDirectoryEmpty('livewire-tmp');
     $this->get(route('photos.show', $photo))
@@ -83,6 +89,34 @@ test('uploaded photos are encoded at jpeg quality 95', function () {
 
     $stored = Storage::disk('local')->get($photoCollection->photos()->sole()->path);
     expect(hash('sha256', $stored))->toBe(hash('sha256', $expected));
+
+    $thumbnail = Storage::disk('local')->get(Photo::thumbnailPath($photoCollection->photos()->sole()->path));
+    $thumbnailSize = getimagesizefromstring($thumbnail);
+    $optimizedImage = imagecreatefromstring($stored);
+    ob_start();
+    imagejpeg($optimizedImage, null, 85);
+    $expectedThumbnail = ob_get_clean();
+
+    expect([$thumbnailSize[0], $thumbnailSize[1]])->toBe([400, 200])
+        ->and(hash('sha256', $thumbnail))->toBe(hash('sha256', $expectedThumbnail));
+});
+
+test('a failed thumbnail write removes the photo files and does not create a record', function () {
+    $this->actingAs(User::factory()->create());
+    $photoCollection = PhotoCollection::factory()->create();
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('put')->twice()->andReturn(true, false);
+    $disk->shouldReceive('delete')->once()->with(Mockery::on(function (array $paths): bool {
+        return count($paths) === 2 && $paths[1] === Photo::thumbnailPath($paths[0]);
+    }))->andReturn(true);
+    Storage::set('failed-photo-write', $disk);
+    config(['filesystems.photos_disk' => 'failed-photo-write']);
+
+    expect(fn () => Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
+        ->set('photo', UploadedFile::fake()->image('photo.jpg'))
+        ->call('save'))->toThrow(RuntimeException::class, 'Impossibile salvare la fotografia e la sua miniatura.');
+
+    expect($photoCollection->photos()->count())->toBe(0);
 });
 
 test('a jpeg with XMP metadata still uses its exif orientation', function () {
@@ -243,6 +277,7 @@ test('photos can be ordered and deleted only after confirmation', function () {
     $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
     $second = Photo::factory()->for($photoCollection)->create(['position' => 2]);
     Storage::disk('local')->put($first->path, 'first');
+    Storage::disk('local')->put(Photo::thumbnailPath($first->path), 'first thumbnail');
     Storage::disk('local')->put($second->path, 'second');
 
     $component = Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
@@ -255,6 +290,7 @@ test('photos can be ordered and deleted only after confirmation', function () {
 
     $this->assertModelMissing($first);
     Storage::disk('local')->assertMissing($first->path);
+    Storage::disk('local')->assertMissing(Photo::thumbnailPath($first->path));
     Storage::disk('local')->assertExists($second->path);
 });
 
@@ -355,7 +391,7 @@ test('photos can be selected for the home up to the eight slot limit and removed
     $images = (new DOMXPath($document))->query('//section[@aria-labelledby="portfolio-title"]//div[contains(@class, "grid")]/a/img');
     expect($images)->toHaveCount(8);
     foreach ($photos->take(8) as $index => $photo) {
-        expect($images->item($index)->getAttribute('src'))->toBe(publicPhotoUrl($photo));
+        expect($images->item($index)->getAttribute('src'))->toBe(route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $photo]));
     }
 
     $component->call('toggleFeatured', $photos[0]->id)->assertHasNoErrors()

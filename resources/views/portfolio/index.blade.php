@@ -18,7 +18,7 @@
                         <div class="relative aspect-[3/5] overflow-hidden bg-[#161616]">
                             @if ($photoCollection->cover_photo_id ?? $photoCollection->fallback_cover_photo_id)
                                 <img
-                                    src="{{ route('portfolio.photos.show', [$photoCollection->category, $photoCollection, $photoCollection->cover_photo_id ?? $photoCollection->fallback_cover_photo_id]) }}"
+                                    src="{{ route('portfolio.photos.thumbnail', [$photoCollection->category, $photoCollection, $photoCollection->cover_photo_id ?? $photoCollection->fallback_cover_photo_id]) }}"
                                     alt=""
                                     loading="lazy"
                                     class="h-full w-full object-cover transition duration-500 group-hover:scale-105"

@@ -3,7 +3,7 @@
 <header data-site-header class="{{ request()->routeIs('home') ? 'absolute' : 'relative' }} z-10 flex w-full max-w-[1600px] items-center justify-between gap-5 px-6 py-7 sm:px-10 lg:px-16">
     <a href="{{ route('home') }}" aria-label="f0rex - Home" class="shrink-0 text-xl font-light tracking-tight">
         @if ($homeImages->get('home.logo_image'))
-            <img src="{{ route('home.image', 'logo') }}" alt="f0rex" class="h-16 w-auto max-w-40 object-contain object-left">
+            <img src="{{ route('home.image', ['slot' => 'logo', 'v' => md5($homeImages->get('home.logo_image'))]) }}" alt="f0rex" class="h-16 w-auto max-w-40 object-contain object-left">
         @else
             f0rex_
         @endif

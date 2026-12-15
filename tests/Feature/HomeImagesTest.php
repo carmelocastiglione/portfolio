@@ -97,6 +97,7 @@ test('home images are uploaded independently and shown publicly', function () {
         ->assertDontSee($heroPath)
         ->assertDontSee($secondaryPath);
     $this->get(route('home.image', 'hero'))->assertOk()->assertHeader('Content-Type', 'image/jpeg')
+        ->assertHeader('Cache-Control', 'max-age=86400, private')
         ->assertStreamedContent(Storage::disk('local')->get($heroPath));
     $this->get(route('home.image', 'secondary'))->assertOk()
         ->assertStreamedContent(Storage::disk('local')->get($secondaryPath));
@@ -108,6 +109,10 @@ test('home images are uploaded independently and shown publicly', function () {
     Storage::disk('local')->assertMissing($heroPath);
     Storage::disk('local')->assertExists($secondaryPath);
     expect(DB::table('settings')->where('key', 'home.secondary_image')->value('value'))->toBe($secondaryPath);
+    $newHeroPath = DB::table('settings')->where('key', 'home.hero_image')->value('value');
+    auth()->logout();
+    $this->get(route('home'))->assertSee(route('home.image', ['slot' => 'hero', 'v' => md5($newHeroPath)]))
+        ->assertDontSee(route('home.image', ['slot' => 'hero', 'v' => md5($heroPath)]));
 });
 
 test('invalid home image uploads are rejected without replacing the existing image', function () {

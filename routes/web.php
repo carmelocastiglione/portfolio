@@ -14,6 +14,7 @@ Route::scopeBindings()->group(function () {
     Route::get('categories/{category:slug}', [PhotoCollectionController::class, 'category'])->name('categories.show');
     Route::get('categories/{category:slug}/{photoCollection:slug}', [PhotoCollectionController::class, 'show'])->name('portfolio.show');
     Route::get('categories/{category:slug}/{photoCollection:slug}/photo/{photo}', [PhotoController::class, 'showPublished'])->name('portfolio.photos.show');
+    Route::get('categories/{category:slug}/{photoCollection:slug}/photo/{photo}/thumbnail', [PhotoController::class, 'showPublishedThumbnail'])->name('portfolio.photos.thumbnail');
 });
 
 Route::middleware(['auth'])->prefix('admin')->group(function () {
@@ -27,6 +28,7 @@ Route::middleware(['auth'])->prefix('admin')->group(function () {
     Route::livewire('featured-photos', 'pages::featured-photos')->name('featured-photos.index');
     Route::livewire('home-images', 'pages::home-images')->name('home-images.edit');
     Route::get('photos/{photo}', [PhotoController::class, 'show'])->name('photos.show');
+    Route::get('photos/{photo}/thumbnail', [PhotoController::class, 'showThumbnail'])->name('photos.thumbnail');
 });
 
 require __DIR__.'/settings.php';

@@ -26,8 +26,8 @@ test('the page displays all slots in order including drafts and empty slots', fu
         ->assertDontSeeText('Pubblico')
         ->assertDontSeeText('Privato')
         ->assertDontSeeText('Pubblicato')
-        ->assertSee(route('photos.show', $first))
-        ->assertSee(route('photos.show', $second));
+        ->assertSee(route('photos.thumbnail', $first))
+        ->assertSee(route('photos.thumbnail', $second));
 
     expect(substr_count($response->getContent(), 'Posto vuoto'))->toBe(6)
         ->and(substr_count($response->getContent(), 'In bozza'))->toBe(1);
