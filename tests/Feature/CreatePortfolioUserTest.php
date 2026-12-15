@@ -3,6 +3,27 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 
+test('the default seeder does not create a test user in production', function () {
+    $existingUser = User::factory()->create();
+    $originalEnvironment = app()->environment();
+    app()->instance('env', 'production');
+
+    try {
+        $this->artisan('db:seed', ['--force' => true, '--no-interaction' => true])->assertSuccessful();
+    } finally {
+        app()->instance('env', $originalEnvironment);
+    }
+
+    $this->assertModelExists($existingUser);
+    expect(User::count())->toBe(1);
+});
+
+test('the default seeder creates a test user outside production', function () {
+    $this->seed();
+
+    $this->assertDatabaseHas('users', ['email' => 'test@example.com']);
+});
+
 test('a user can be created with a normalized email and hashed password', function () {
     $this->artisan('user:create')
         ->expectsQuestion('Name', 'Portfolio Owner')

@@ -92,6 +92,8 @@ php artisan user:create
 
 Il comando interattivo chiede nome, email, password e conferma; la password non viene mostrata mentre la digiti. Usa una password robusta. Il comando crea l'utente soltanto nel database dell'ambiente a cui è collegato.
 
+Il seeder predefinito non crea l'utente di test in produzione. Negli altri ambienti lo crea con credenziali note: non usarlo su ambienti accessibili pubblicamente.
+
 L'accesso avviene con email e password. Passkey, registrazione pubblica, autenticazione a due fattori, verifica email e recupero password via email sono disabilitati.
 
 ## Avvio quotidiano
