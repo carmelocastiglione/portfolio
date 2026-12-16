@@ -100,7 +100,7 @@ test('a shared upload disk requires an S3 backend', function () {
     config(['filesystems.disks.shared-uploads.disk' => 'local']);
 
     expect(fn () => Storage::disk('shared-uploads'))
-        ->toThrow(RuntimeException::class, 'Il disco condiviso per i caricamenti temporanei deve usare S3.');
+        ->toThrow(RuntimeException::class, 'Il disco privato deve usare S3.');
 });
 
 test('shared temporary uploads pass through authenticated validation without S3 ACL headers', function () {

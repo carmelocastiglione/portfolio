@@ -31,30 +31,30 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
-        Storage::extend('shared-uploads', function ($app, array $config): AwsS3V3Adapter {
+        Storage::extend('private-bucket', function ($app, array $config): AwsS3V3Adapter {
             $diskName = $config['disk'] ?: config('filesystems.default');
             $diskConfig = config('filesystems.disks.'.$diskName);
             if (! is_array($diskConfig) || ($diskConfig['driver'] ?? null) !== 's3') {
-                throw new RuntimeException('Il disco condiviso per i caricamenti temporanei deve usare S3.');
+                throw new RuntimeException('Il disco privato deve usare S3.');
             }
 
             $disk = Storage::build(array_replace($diskConfig, ['throw' => true, 'stream_reads' => true]));
             if (! $disk instanceof AwsS3V3Adapter) {
-                throw new RuntimeException('Impossibile configurare il disco condiviso per i caricamenti temporanei.');
+                throw new RuntimeException('Impossibile configurare il disco privato.');
             }
 
             $disk->getClient()->getHandlerList()->appendInit(
                 static fn (callable $handler): callable => static function (CommandInterface $command, ?RequestInterface $request = null) use ($handler) {
                     if (isset($command['ACL'])) {
                         if ($command['ACL'] !== 'private') {
-                            throw new RuntimeException('I caricamenti temporanei devono rimanere privati.');
+                            throw new RuntimeException('Il disco deve rimanere privato.');
                         }
                         unset($command['ACL']);
                     }
 
                     return $handler($command, $request);
                 },
-                'private-temporary-uploads',
+                'private-bucket-uploads',
             );
 
             return $disk;

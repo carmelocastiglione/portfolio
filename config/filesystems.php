@@ -63,8 +63,13 @@ return [
         ],
 
         'shared-uploads' => [
-            'driver' => 'shared-uploads',
+            'driver' => 'private-bucket',
             'disk' => env('LIVEWIRE_TEMPORARY_STORAGE_DISK'),
+        ],
+
+        'private-photos' => [
+            'driver' => 'private-bucket',
+            'disk' => env('PHOTOS_STORAGE_DISK'),
         ],
 
     ],
