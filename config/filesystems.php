@@ -62,6 +62,11 @@ return [
             'report' => false,
         ],
 
+        'shared-uploads' => [
+            'driver' => 'shared-uploads',
+            'disk' => env('LIVEWIRE_TEMPORARY_STORAGE_DISK'),
+        ],
+
     ],
 
     /*

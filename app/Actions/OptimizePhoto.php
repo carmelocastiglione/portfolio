@@ -10,14 +10,26 @@ use RuntimeException;
 
 class OptimizePhoto
 {
+    public function __construct(private LocalUploadedFile $localUploadedFile) {}
+
     /**
      * @param  array{x: int, y: int, width: int, height: int}|null  $crop
      * @param  array{int, int}  $cropAspect
      */
     public function __invoke(TemporaryUploadedFile $file, ?array $crop = null, array $cropAspect = [2, 1]): string
     {
-        $path = $file->getRealPath();
+        return ($this->localUploadedFile)(
+            $file,
+            fn (string $path): string => $this->optimize($path, $crop, $cropAspect),
+        );
+    }
 
+    /**
+     * @param  array{x: int, y: int, width: int, height: int}|null  $crop
+     * @param  array{int, int}  $cropAspect
+     */
+    private function optimize(string $path, ?array $crop, array $cropAspect): string
+    {
         try {
             $size = getimagesize($path);
             $exif = $this->readExif($path);

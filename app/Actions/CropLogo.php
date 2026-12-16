@@ -9,10 +9,21 @@ use RuntimeException;
 
 class CropLogo
 {
+    public function __construct(private LocalUploadedFile $localUploadedFile) {}
+
     /** @param  array{x: int, y: int, width: int, height: int}  $crop */
     public function __invoke(TemporaryUploadedFile $file, array $crop): string
     {
-        $data = file_get_contents($file->getRealPath());
+        return ($this->localUploadedFile)(
+            $file,
+            fn (string $path): string => $this->crop($path, $crop),
+        );
+    }
+
+    /** @param  array{x: int, y: int, width: int, height: int}  $crop */
+    private function crop(string $path, array $crop): string
+    {
+        $data = file_get_contents($path);
         if ($data === false) {
             throw new RuntimeException('Impossibile leggere il logo.');
         }
