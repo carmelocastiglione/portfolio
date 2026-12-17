@@ -77,7 +77,7 @@ class PhotoCollection extends Model
             }
 
             foreach ($collection->photos()->lockForUpdate()->get() as $photo) {
-                $photo->markForDeletion();
+                $photo->markForDeletion(compactCollectionPositions: false);
             }
 
             $collection->delete();

@@ -47,9 +47,9 @@ class Photo extends Model
             && $this->created_at->isAfter(now()->subMinutes(10));
     }
 
-    public function markForDeletion(): void
+    public function markForDeletion(bool $compactCollectionPositions = true): void
     {
-        DB::transaction(function (): void {
+        DB::transaction(function () use ($compactCollectionPositions): void {
             $collection = PhotoCollection::whereKey($this->photo_collection_id)->lockForUpdate()->firstOrFail();
             $photo = self::whereKey($this->getKey())->lockForUpdate()->firstOrFail();
 
@@ -67,6 +67,18 @@ class Photo extends Model
             $photo->deletion_disk = $disk;
             $photo->save();
             $photo->delete();
+
+            if ($compactCollectionPositions) {
+                $remainingPhotos = $collection->photos()
+                    ->orderBy('position')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($remainingPhotos as $index => $remainingPhoto) {
+                    $remainingPhoto->update(['position' => $index + 1]);
+                }
+            }
         });
     }
 

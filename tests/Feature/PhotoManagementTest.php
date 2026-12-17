@@ -317,6 +317,8 @@ test('a large queue can upload more than 60 files in a minute', function () {
 test('multiple photographs can be saved consecutively in the same photo collection', function () {
     Storage::fake('local');
     $this->actingAs(User::factory()->create());
+    $otherCollection = PhotoCollection::factory()->create();
+    $otherPhoto = Photo::factory()->for($otherCollection)->create(['position' => 12]);
     $photoCollection = PhotoCollection::factory()->create();
 
     Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
@@ -329,6 +331,8 @@ test('multiple photographs can be saved consecutively in the same photo collecti
     $photos = $photoCollection->photos()->orderBy('position')->get();
     expect($photos)->toHaveCount(2);
     expect($photos[0]->id)->toBeLessThan($photos[1]->id);
+    expect($photos->pluck('position')->all())->toBe([1, 2]);
+    expect($otherPhoto->fresh()->position)->toBe(12);
     $this->assertDatabaseHas('photos', ['id' => $photos[0]->id, 'photo_collection_id' => $photoCollection->id]);
     expect($photos[0]->photoCollection->is($photoCollection))->toBeTrue();
     Storage::disk('local')->assertExists($photos->pluck('path')->all());
@@ -373,22 +377,31 @@ test('photos can be ordered and deleted only after confirmation', function () {
     $photoCollection = PhotoCollection::factory()->create();
     $first = Photo::factory()->for($photoCollection)->create(['position' => 1]);
     $second = Photo::factory()->for($photoCollection)->create(['position' => 2]);
+    $third = Photo::factory()->for($photoCollection)->create(['position' => 3]);
+    $otherCollection = PhotoCollection::factory()->create();
+    $otherPhoto = Photo::factory()->for($otherCollection)->create(['position' => 8]);
     Storage::disk('local')->put($first->path, 'first');
     Storage::disk('local')->put(Photo::thumbnailPath($first->path), 'first thumbnail');
     Storage::disk('local')->put($second->path, 'second');
+    Storage::disk('local')->put($third->path, 'third');
 
     $component = Livewire::test('pages::photo-collection-photos', ['category' => $photoCollection->category, 'photoCollection' => $photoCollection])
         ->call('move', $second->id, 'up');
 
-    expect($photoCollection->photos()->orderBy('position')->pluck('id')->all())->toBe([$second->id, $first->id]);
+    expect($photoCollection->photos()->orderBy('position')->pluck('id')->all())->toBe([$second->id, $first->id, $third->id]);
+    expect($photoCollection->photos()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
     $component->call('confirmDelete', $first->id);
     $this->assertModelExists($first);
     $component->call('delete')->assertHasNoErrors();
 
     $this->assertModelMissing($first);
+    expect($photoCollection->photos()->orderBy('position')->pluck('id')->all())->toBe([$second->id, $third->id]);
+    expect($photoCollection->photos()->orderBy('position')->pluck('position')->all())->toBe([1, 2]);
+    expect($otherPhoto->fresh()->position)->toBe(8);
     Storage::disk('local')->assertMissing($first->path);
     Storage::disk('local')->assertMissing(Photo::thumbnailPath($first->path));
     Storage::disk('local')->assertExists($second->path);
+    Storage::disk('local')->assertExists($third->path);
 });
 
 test('photos cannot be manipulated through a different photo collection', function () {

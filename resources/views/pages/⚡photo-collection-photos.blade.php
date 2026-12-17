@@ -130,7 +130,7 @@ new #[Title('Fotografie')] class extends Component
                         throw new RuntimeException('Impossibile salvare la fotografia e la sua miniatura.');
                     }
 
-                    $photo->position = $photo->id;
+                    $photo->position = ($collection->photos()->max('position') ?? 0) + 1;
                     $photo->upload_incomplete = false;
                     $photo->upload_failed = false;
                     $photo->deletion_disk = null;
