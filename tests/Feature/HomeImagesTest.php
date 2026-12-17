@@ -416,6 +416,8 @@ test('logo cropping preserves PNG samples across filters, bit depths and palette
     'all PNG filters' => [3, 5, 8, 0, "\0\x0a\x14\x1e\1\x0a\x0a\x0a\2\0\0\0\3\x05\x05\x05\4\0\0\0", '', ['x' => 1, 'y' => 0, 'width' => 2, 'height' => 5], str_repeat("\0\x14\x1e", 5)],
     '16-bit RGBA' => [2, 1, 16, 6, "\0\x00\x01\x00\x02\x00\x03\x12\x34\xab\xcd\xef\x01\x23\x45\x67\x89", '', ['x' => 1, 'y' => 0, 'width' => 1, 'height' => 1], "\0\xab\xcd\xef\x01\x23\x45\x67\x89"],
     '2-bit palette with transparency' => [4, 1, 2, 3, "\0\x1b", pack('N', 12).'PLTE'."\x00\x00\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff".hash('crc32b', 'PLTE'."\x00\x00\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff", true).pack('N', 4).'tRNS'."\x00\x55\xaa\xff".hash('crc32b', 'tRNS'."\x00\x55\xaa\xff", true), ['x' => 1, 'y' => 0, 'width' => 2, 'height' => 1], "\0\x60"],
+    '1-bit samples crossing bytes' => [16, 1, 1, 0, "\0\xb3\x69", '', ['x' => 3, 'y' => 0, 'width' => 10, 'height' => 1], "\0\x9b\x40"],
+    '4-bit samples crossing bytes' => [5, 1, 4, 0, "\0\x12\x34\x50", '', ['x' => 1, 'y' => 0, 'width' => 3, 'height' => 1], "\0\x23\x40"],
 ]);
 
 test('invalid logos do not replace the existing logo', function () {

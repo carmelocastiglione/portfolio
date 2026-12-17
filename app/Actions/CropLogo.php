@@ -38,7 +38,11 @@ class CropLogo
         $ended = false;
         $hasImageData = false;
         while ($offset + 12 <= strlen($data)) {
-            $length = unpack('N', substr($data, $offset, 4))[1];
+            $chunkLength = unpack('N', substr($data, $offset, 4));
+            if ($chunkLength === false) {
+                $this->invalid();
+            }
+            $length = $chunkLength[1];
             if ($length > strlen($data) - $offset - 12) {
                 $this->invalid();
             }
@@ -52,6 +56,9 @@ class CropLogo
 
             if ($type === 'IHDR' && $header === null && $offset === 33 && $length === 13) {
                 $header = unpack('Nwidth/Nheight/Cdepth/Ctype/Ccompression/Cfilter/Cinterlace', $body);
+                if ($header === false) {
+                    $this->invalid();
+                }
             } elseif ($header === null) {
                 $this->invalid();
             } elseif ($type === 'acTL' || $type === 'eXIf') {
@@ -179,7 +186,7 @@ class CropLogo
             $value = (ord($row[intdiv($sourceBit, 8)]) >> (8 - $bitsPerPixel - $sourceBit % 8)) & $mask;
             $targetBit = $i * $bitsPerPixel;
             $index = intdiv($targetBit, 8);
-            $output[$index] = chr(ord($output[$index]) | ($value << (8 - $bitsPerPixel - $targetBit % 8)));
+            $output[$index] = chr((ord($output[$index]) | ($value << (8 - $bitsPerPixel - $targetBit % 8))) & 255);
         }
 
         return $output;
