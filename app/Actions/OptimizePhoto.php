@@ -42,9 +42,41 @@ class OptimizePhoto
         }
 
         [$width, $height] = $size;
+        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+        $swapsDimensions = in_array($orientation, [5, 6, 7, 8], true);
+        $orientedWidth = $swapsDimensions ? $height : $width;
+        $orientedHeight = $swapsDimensions ? $width : $height;
+
+        if ($crop !== null && (
+            $crop['x'] < 0 || $crop['y'] < 0 || $crop['width'] < 2 || $crop['height'] < 1
+            || $crop['width'] * $cropAspect[1] !== $crop['height'] * $cropAspect[0]
+            || $orientedWidth < $crop['x'] + $crop['width'] || $orientedHeight < $crop['y'] + $crop['height']
+        )) {
+            throw ValidationException::withMessages(['photo' => 'Seleziona un ritaglio valido all’interno della fotografia.']);
+        }
+
+        $sourceX = $crop['x'] ?? 0;
+        $sourceY = $crop['y'] ?? 0;
+        $sourceWidth = $crop['width'] ?? $orientedWidth;
+        $sourceHeight = $crop['height'] ?? $orientedHeight;
+        $scale = min(1, 2400 / max($sourceWidth, $sourceHeight));
+        $newWidth = max(1, (int) round($sourceWidth * $scale));
+        $newHeight = max(1, (int) round($sourceHeight * $scale));
+
+        [$sourceX, $sourceY, $sourceWidth, $sourceHeight] = match ($orientation) {
+            2 => [$width - $sourceX - $sourceWidth, $sourceY, $sourceWidth, $sourceHeight],
+            3 => [$width - $sourceX - $sourceWidth, $height - $sourceY - $sourceHeight, $sourceWidth, $sourceHeight],
+            4 => [$sourceX, $height - $sourceY - $sourceHeight, $sourceWidth, $sourceHeight],
+            5 => [$sourceY, $sourceX, $sourceHeight, $sourceWidth],
+            6 => [$sourceY, $height - $sourceX - $sourceWidth, $sourceHeight, $sourceWidth],
+            7 => [$width - $sourceY - $sourceHeight, $height - $sourceX - $sourceWidth, $sourceHeight, $sourceWidth],
+            8 => [$width - $sourceY - $sourceHeight, $sourceX, $sourceHeight, $sourceWidth],
+            default => [$sourceX, $sourceY, $sourceWidth, $sourceHeight],
+        };
+
         $pixels = $width * $height;
         $memoryLimit = ini_parse_quantity((string) ini_get('memory_limit'));
-        $estimatedMemory = $pixels * 16 + 64 * 1024 * 1024;
+        $estimatedMemory = $pixels * 4 + $height * 32 + $newWidth * $newHeight * 8 + 64 * 1024 * 1024;
 
         if ($pixels > 60_000_000 || ($memoryLimit > 0 && $estimatedMemory > $memoryLimit - memory_get_usage(true))) {
             throw ValidationException::withMessages(['photo' => 'La risoluzione della foto supera le risorse disponibili sul server.']);
@@ -60,40 +92,22 @@ class OptimizePhoto
             throw ValidationException::withMessages(['photo' => 'Il JPEG non è valido o è danneggiato.']);
         }
 
-        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
-        $image = $this->orient($image, $orientation);
-        $width = imagesx($image);
-        $height = imagesy($image);
-        if ($crop !== null && (
-            $crop['x'] < 0 || $crop['y'] < 0 || $crop['width'] < 2 || $crop['height'] < 1
-            || $crop['width'] * $cropAspect[1] !== $crop['height'] * $cropAspect[0]
-            || $width < $crop['x'] + $crop['width'] || $height < $crop['y'] + $crop['height']
-        )) {
-            throw ValidationException::withMessages(['photo' => 'Seleziona un ritaglio valido all’interno della fotografia.']);
-        }
-
-        $sourceX = $crop['x'] ?? 0;
-        $sourceY = $crop['y'] ?? 0;
-        $sourceWidth = $crop['width'] ?? $width;
-        $sourceHeight = $crop['height'] ?? $height;
-        $scale = min(1, 2400 / max($sourceWidth, $sourceHeight));
-        $resized = $image;
-
         if ($scale < 1 || $crop !== null) {
-            $newWidth = max(1, (int) round($sourceWidth * $scale));
-            $newHeight = max(1, (int) round($sourceHeight * $scale));
-            $resized = imagecreatetruecolor($newWidth, $newHeight);
+            $resized = imagecreatetruecolor(
+                $swapsDimensions ? $newHeight : $newWidth,
+                $swapsDimensions ? $newWidth : $newHeight,
+            );
 
             if ($resized === false) {
                 throw new RuntimeException('Impossibile ridimensionare la fotografia.');
             }
 
-            if (! imagecopyresampled($resized, $image, 0, 0, $sourceX, $sourceY, $newWidth, $newHeight, $sourceWidth, $sourceHeight)) {
-                throw new RuntimeException('Impossibile ritagliare la fotografia.');
-            }
+            imagecopyresampled($resized, $image, 0, 0, $sourceX, $sourceY, imagesx($resized), imagesy($resized), $sourceWidth, $sourceHeight);
+
+            $image = $resized;
         }
 
-        return $this->encode($resized, 95);
+        return $this->encode($this->orient($image, $orientation), 95);
     }
 
     public function thumbnail(string $content): string

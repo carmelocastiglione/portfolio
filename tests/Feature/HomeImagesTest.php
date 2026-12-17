@@ -1,9 +1,12 @@
 <?php
 
+use App\Actions\OptimizePhoto;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Livewire;
 
 test('site images have a separate authenticated page in the main navigation', function () {
@@ -245,6 +248,94 @@ test('a large crop is resized to the optimized maximum', function () {
     $size = getimagesizefromstring(Storage::disk('local')->get($path));
     expect([$size[0], $size[1]])->toBe([2400, 1200]);
 });
+
+test('a rotated progressive 24 megapixel home photo can be cropped with a 256 MB PHP limit', function () {
+    Storage::fake('local');
+    $file = UploadedFile::fake()->image('large.jpg', 4000, 6000);
+    $image = imagecreatefromjpeg($file->getRealPath());
+    imageinterlace($image, true);
+    imagejpeg($image, $file->getRealPath(), 95);
+    unset($image);
+    $content = file_get_contents($file->getRealPath());
+    $tiff = 'II'.pack('vV', 42, 8).pack('v', 1).pack('vvVvv', 0x0112, 3, 1, 6, 0).pack('V', 0);
+    $exif = "Exif\0\0".$tiff;
+    file_put_contents($file->getRealPath(), substr($content, 0, 2)."\xff\xe1".pack('n', strlen($exif) + 2).$exif.substr($content, 2));
+    Storage::disk('local')->putFileAs('livewire-tmp', $file, 'large.jpg');
+    $upload = new TemporaryUploadedFile('large.jpg', 'local');
+    $previousLimit = ini_get('memory_limit');
+
+    try {
+        ini_set('memory_limit', '256M');
+        $result = app(OptimizePhoto::class)($upload, ['x' => 0, 'y' => 2000, 'width' => 4000, 'height' => 2000]);
+    } finally {
+        ini_set('memory_limit', $previousLimit);
+    }
+
+    $size = getimagesizefromstring($result);
+    expect([$size[0], $size[1]])->toBe([2400, 1200]);
+});
+
+test('a photo exceeding the megapixel limit is rejected before decoding', function () {
+    Storage::fake('local');
+    $file = UploadedFile::fake()->image('large.jpg', 10, 10);
+    $content = file_get_contents($file->getRealPath());
+    $frame = strpos($content, "\xff\xc0");
+    $content = substr_replace($content, pack('nn', 6001, 10000), $frame + 5, 4);
+    file_put_contents($file->getRealPath(), $content);
+    Storage::disk('local')->putFileAs('livewire-tmp', $file, 'large.jpg');
+
+    expect(fn () => app(OptimizePhoto::class)(new TemporaryUploadedFile('large.jpg', 'local')))
+        ->toThrow(ValidationException::class, 'La risoluzione della foto supera le risorse disponibili sul server.');
+});
+
+test('a photo is rejected when PHP has insufficient memory to process it', function () {
+    Storage::fake('local');
+    $file = UploadedFile::fake()->image('photo.jpg', 2000, 1500);
+    Storage::disk('local')->putFileAs('livewire-tmp', $file, 'photo.jpg');
+    $previousLimit = ini_get('memory_limit');
+
+    try {
+        ini_set('memory_limit', (string) (memory_get_usage(true) + 32 * 1024 * 1024));
+        expect(fn () => app(OptimizePhoto::class)(new TemporaryUploadedFile('photo.jpg', 'local')))
+            ->toThrow(ValidationException::class, 'La risoluzione della foto supera le risorse disponibili sul server.');
+    } finally {
+        ini_set('memory_limit', $previousLimit);
+    }
+});
+
+test('cropping follows every exif orientation', function (int $orientation, array $expected) {
+    Storage::fake('local');
+    $file = UploadedFile::fake()->image('oriented.jpg', 400, 200);
+    $image = imagecreatefromjpeg($file->getRealPath());
+    imagefilledrectangle($image, 0, 0, 199, 99, imagecolorallocate($image, 255, 0, 0));
+    imagefilledrectangle($image, 200, 0, 399, 99, imagecolorallocate($image, 0, 255, 0));
+    imagefilledrectangle($image, 0, 100, 199, 199, imagecolorallocate($image, 0, 0, 255));
+    imagefilledrectangle($image, 200, 100, 399, 199, imagecolorallocate($image, 255, 255, 0));
+    imagejpeg($image, $file->getRealPath(), 100);
+    $content = file_get_contents($file->getRealPath());
+    $tiff = 'II'.pack('vV', 42, 8).pack('v', 1).pack('vvVvv', 0x0112, 3, 1, $orientation, 0).pack('V', 0);
+    $exif = "Exif\0\0".$tiff;
+    file_put_contents($file->getRealPath(), substr($content, 0, 2)."\xff\xe1".pack('n', strlen($exif) + 2).$exif.substr($content, 2));
+    Storage::disk('local')->putFileAs('livewire-tmp', $file, 'oriented.jpg');
+
+    $result = app(OptimizePhoto::class)(new TemporaryUploadedFile('oriented.jpg', 'local'), ['x' => 0, 'y' => 0, 'width' => 200, 'height' => 100]);
+
+    $cropped = imagecreatefromstring($result);
+    $pixel = imagecolorsforindex($cropped, imagecolorat($cropped, 50, 50));
+    expect([imagesx($cropped), imagesy($cropped)])->toBe([200, 100]);
+    foreach (['red', 'green', 'blue'] as $index => $channel) {
+        expect(abs($pixel[$channel] - $expected[$index]))->toBeLessThan(20);
+    }
+})->with([
+    [1, [255, 0, 0]],
+    [2, [0, 255, 0]],
+    [3, [255, 255, 0]],
+    [4, [0, 0, 255]],
+    [5, [255, 0, 0]],
+    [6, [0, 0, 255]],
+    [7, [255, 255, 0]],
+    [8, [0, 255, 0]],
+]);
 
 test('invalid crop coordinates cannot replace an existing home image', function (array $crop) {
     Storage::fake('local');
